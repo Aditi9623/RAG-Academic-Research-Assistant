@@ -1,22 +1,22 @@
-from chunker import create_chunks
+﻿from chunker import create_chunks
 
 
-sample_text = """
-Retrieval-Augmented Generation combines information retrieval
-with large language models. It retrieves relevant information
-from an external knowledge source and provides that information
-to the language model as context. This can help improve the
-grounding of generated responses. Academic research assistants
-can use this approach to retrieve relevant research papers
-and generate answers based on retrieved evidence.
-"""
+def test_create_chunks_splits_text():
+    text = "one two three four five six seven eight ten"
+    chunks = create_chunks(text, chunk_size=4, overlap=1)
+
+    assert chunks == [
+        "one two three four",
+        "four five six seven",
+        "seven eight ten",
+    ]
 
 
-chunks = create_chunks(sample_text, chunk_size=30, overlap=5)
+def test_create_chunks_returns_empty_for_empty_text():
+    assert create_chunks("") == []
 
 
-print("Total chunks:", len(chunks))
-
-for i, chunk in enumerate(chunks, start=1):
-    print(f"\n--- Chunk {i} ---")
-    print(chunk)
+def test_create_chunks_handles_text_smaller_than_chunk_size():
+    assert create_chunks("one two three", chunk_size=5, overlap=1) == [
+        "one two three"
+    ]

@@ -1,164 +1,114 @@
+
 import re
 import torch
-
-from transformers import (
-    AutoTokenizer,
-    AutoModelForCausalLM
-)
+from transformers import AutoTokenizer, AutoModelForCausalLM
 
 
 # ============================================================
-# CONFIGURATION
+# PART 1: CONFIGURATION
 # ============================================================
 
 MODEL_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
 
-MAX_NEW_TOKENS = 140
-REPETITION_PENALTY = 1.10
+MAX_NEW_TOKENS = 350
+MAX_EVIDENCE_ITEMS = 8
+MAX_CHARS_PER_EVIDENCE = 1200
 
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-
-
-# ============================================================
-# LOAD MODEL
-# ============================================================
-
-print("Loading LLM...")
-
-tokenizer = AutoTokenizer.from_pretrained(
-    MODEL_NAME
-)
-
-model = AutoModelForCausalLM.from_pretrained(
-    MODEL_NAME,
-    torch_dtype=torch.float32
-)
-
-model.to(DEVICE)
-model.eval()
-
-print(
-    f"LLM loaded successfully on {DEVICE}"
-)
+# The model loads only when answer generation is requested.
+# This avoids loading Qwen just to import question_type().
+_tokenizer = None
+_model = None
 
 
 # ============================================================
-# QUESTION TYPE
+# QUESTION CLASSIFICATION
 # ============================================================
 
 def question_type(question):
+    q = re.sub(r"\s+", " ", str(question or "").lower()).strip()
 
-    q = str(question).lower().strip()
+    # Specific intents must be checked before broad phrases
+    # such as "what are".
+    if any(term in q for term in [
+        "long context", "long-context", "long contexts", "long-contexts",
+        "super-long context", "super long context",
+    ]):
+        return "LONG_CONTEXT"
 
-    # LIMITATION FIRST
-    if any(
-        word in q
-        for word in [
-            "limitation",
-            "limitations",
-            "drawback",
-            "drawbacks",
-            "weakness",
-            "weaknesses",
-            "challenge",
-            "challenges",
-            "future work",
-            "future research"
-        ]
-    ):
+    if any(term in q for term in [
+        "research gap", "research gaps",
+        "gap in research", "future research",
+        "research opportunity", "research opportunities",
+        "open research question", "open research questions",
+        "unresolved research question", "unresolved research questions",
+        "unexplored", "underexplored",
+    ]):
+        return "RESEARCH_GAP"
+
+    if any(term in q for term in [
+        "limitation", "limitations",
+        "drawback", "drawbacks",
+        "disadvantage", "disadvantages",
+        "challenge", "challenges",
+        "shortcoming", "shortcomings",
+        "production-ready", "production ready", "production readiness",
+        "production systems", "noisy or contradictory",
+        "contradictory information", "retrieved noise",
+    ]):
         return "LIMITATION"
 
-    # COMPARISON
-    if any(
-        word in q
-        for word in [
-            "compare",
-            "comparison",
-            "difference",
-            "differences",
-            "different",
-            "versus",
-            " vs ",
-            "vs."
-        ]
-    ):
+    if any(term in q for term in [
+        "evaluat", "evaluation", "metric", "metrics",
+        "assess rag", "assessment of rag",
+    ]):
+        return "EVALUATION"
+
+    if any(term in q for term in [
+        "compare", "comparison", "difference between",
+        "differentiate", "versus", " vs ",
+    ]):
         return "COMPARISON"
 
-    # DATASET
-    if any(
-        word in q
-        for word in [
-            "dataset",
-            "datasets",
-            "training data",
-            "test data",
-            "testing data",
-            "benchmark"
-        ]
-    ):
+    if any(term in q for term in [
+        "dataset", "data set", "benchmark", "corpus",
+    ]):
         return "DATASET"
 
-    # TECHNIQUE
-    if any(
-        word in q
-        for word in [
-            "method",
-            "methods",
-            "technique",
-            "techniques",
-            "approach",
-            "architecture",
-            "algorithm",
-            "algorithms"
-        ]
-    ):
-        return "TECHNIQUE"
-
-    # METRIC
-    if any(
-        word in q
-        for word in [
-            "metric",
-            "metrics",
-            "evaluation",
-            "evaluate",
-            "performance",
-            "accuracy",
-            "precision",
-            "recall",
-            "f1"
-        ]
-    ):
+    if any(term in q for term in [
+        "evaluation metric", "evaluation metrics",
+        "performance metric", "performance metrics",
+        "accuracy", "precision", "recall", "f1 score",
+    ]):
         return "METRIC"
 
-    # DEFINITION
-    if any(
-        word in q
-        for word in [
-            "what is",
-            "what are",
-            "define",
-            "definition",
-            "meaning"
-        ]
-    ):
-        return "DEFINITION"
+    if any(term in q for term in [
+        "method", "methods", "technique", "techniques",
+        "algorithm", "algorithms", "approach", "approaches",
+    ]):
+        return "TECHNIQUE"
 
-    # HOW
-    if any(
-        word in q
-        for word in [
-            "how does",
-            "how do",
-            "how can",
-            "how is",
-            "how are",
-            "how to",
-            "working",
-            "works"
-        ]
+    if (
+        q.startswith("how ")
+        or "how does" in q
+        or "how can" in q
+        or "how is" in q
+        or "how do" in q
     ):
         return "HOW"
+
+    if (
+        q.startswith("define ")
+        or "definition of" in q
+        or "meaning of" in q
+        or (
+            (q.startswith("what is") or q.startswith("what are"))
+            and re.search(
+                r"\b(?:retrieval[\s-]+augmented[\s-]+generation|rag)\b",
+                q,
+            )
+        )
+    ):
+        return "DEFINITION"
 
     return "GENERAL"
 
@@ -168,1052 +118,944 @@ def question_type(question):
 # ============================================================
 
 def clean_text(text):
-
-    if text is None:
-        return ""
-
-    text = str(text).strip()
-
-    text = text.replace(
-        "\n",
-        " "
-    )
-
-    text = re.sub(
-        r"\s+",
-        " ",
-        text
-    )
-
-    # Remove citation markers
-    text = re.sub(
-        r"\[\s*\d+(?:\s*[-,]\s*\d+)*\s*\]",
-        "",
-        text
-    )
-
+    text = str(text or "")
+    text = re.sub(r"\s+", " ", text)
     return text.strip()
 
 
 # ============================================================
-# SENTENCE SPLITTING
+# LOAD QWEN WHEN NEEDED
 # ============================================================
 
-def split_sentences(text):
+def load_model():
+    global _tokenizer, _model
 
-    text = clean_text(text)
+    if _tokenizer is not None and _model is not None:
+        return _tokenizer, _model
 
-    if not text:
-        return []
+    print(f"Loading language model: {MODEL_NAME}")
 
-    sentences = re.split(
-        r"(?<=[.!?])\s+",
-        text
+    _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+
+    model_options = {"torch_dtype": "auto"}
+    if torch.cuda.is_available():
+        model_options["device_map"] = "auto"
+    _model = AutoModelForCausalLM.from_pretrained(
+        MODEL_NAME,
+        **model_options,
     )
 
-    return [
-        sentence.strip()
-        for sentence in sentences
-        if sentence.strip()
-    ]
+    _model.eval()
 
+    print("Language model loaded successfully.")
 
-# ============================================================
-# DUPLICATE NORMALIZATION
-# ============================================================
-
-def normalize_for_duplicate(text):
-
-    text = clean_text(text).lower()
-
-    text = re.sub(
-        r"[^a-z0-9\s]",
-        "",
-        text
-    )
-
-    text = re.sub(
-        r"\s+",
-        " ",
-        text
-    )
-
-    return text.strip()
+    return _tokenizer, _model
 
 
 # ============================================================
-# DUPLICATE CHECK
+# PREPARE RETRIEVED EVIDENCE
+# Accepts the dictionaries created by rag_pipeline.py.
 # ============================================================
 
-def is_duplicate(
-    candidate,
-    previous_answers
-):
+def prepare_evidence(evidence):
+    prepared = []
 
-    candidate_norm = normalize_for_duplicate(
-        candidate
-    )
+    for item in evidence[:MAX_EVIDENCE_ITEMS]:
 
-    if not candidate_norm:
-        return True
+        if isinstance(item, dict):
+            text = clean_text(item.get("text", ""))
 
-    candidate_words = set(
-        candidate_norm.split()
-    )
+            if not text:
+                continue
 
-    for previous in previous_answers:
-
-        previous_norm = normalize_for_duplicate(
-            previous
-        )
-
-        if candidate_norm == previous_norm:
-            return True
-
-        previous_words = set(
-            previous_norm.split()
-        )
-
-        if (
-            candidate_words
-            and previous_words
-        ):
-
-            overlap = (
-                len(
-                    candidate_words
-                    &
-                    previous_words
-                )
-                /
-                max(
-                    len(candidate_words),
-                    len(previous_words)
-                )
+            title = clean_text(
+                item.get("title", "Untitled paper")
             )
 
-            if overlap >= 0.85:
-                return True
+            paper_id = clean_text(
+                item.get("paper_id", "Unknown")
+            )
 
-    return False
+            page = clean_text(
+                item.get("page", item.get("page_number", "Unknown"))
+            )
+
+            year = clean_text(item.get("year", ""))
+            chunk_id = clean_text(item.get("chunk_id", ""))
+            authors = clean_text(item.get("authors", ""))
+            doi = clean_text(item.get("doi", ""))
+            paper_url = clean_text(item.get("paper_url", ""))
+
+            source = (
+                f"[Source: {title}; "
+                f"Paper ID: {paper_id}; Page: {page}"
+            )
+
+            if authors:
+                source += f"; Authors: {authors}"
+            if year:
+                source += f"; Year: {year}"
+            if chunk_id:
+                source += f"; Chunk ID: {chunk_id}"
+            if doi:
+                source += f"; DOI: {doi}"
+            if paper_url and paper_url != doi:
+                source += f"; URL: {paper_url}"
+
+            source += "]"
+
+            prepared.append(
+                source + "\n" +
+                text[:MAX_CHARS_PER_EVIDENCE]
+            )
+
+        else:
+            # Also accept plain-text evidence if supplied.
+            text = clean_text(item)
+
+            if text:
+                prepared.append(
+                    text[:MAX_CHARS_PER_EVIDENCE]
+                )
+
+    return prepared
 
 
-# ============================================================
-# CLEAN GENERATED TEXT
-# ============================================================
+def generate_definition_answer(evidence):
+    supported = []
+    seen_text = set()
 
-def clean_generated_text(answer):
-
-    answer = clean_text(answer)
-
-    answer = re.sub(
-        r"(?i)^(answer|response)\s*:\s*",
-        "",
-        answer
-    )
-
-    answer = re.sub(
-        r"(?i)(evidence|source)\s*\d*\s*:\s*",
-        "",
-        answer
-    )
-
-    return answer.strip()
-
-
-# ============================================================
-# KEEP COMPLETE SENTENCES
-# ============================================================
-
-def keep_complete_sentences(
-    text,
-    max_sentences=3
-):
-
-    text = clean_generated_text(
-        text
-    )
-
-    if not text:
-        return ""
-
-    sentences = split_sentences(
-        text
-    )
-
-    valid = []
-
-    for sentence in sentences:
-
-        sentence = sentence.strip()
-
-        if not sentence:
+    for item in evidence:
+        if not isinstance(item, dict):
             continue
 
-        # Reject incomplete numbering
-        if re.fullmatch(
-            r"\d+[\.\)]?",
-            sentence
-        ):
+        text = clean_text(item.get("text", ""))
+
+        try:
+            score = float(item.get("score", 0))
+        except (TypeError, ValueError):
             continue
 
-        valid.append(
-            sentence
+        if not text or score < 3:
+            continue
+
+        normalized_text = " ".join(text.lower().split())
+        if normalized_text in seen_text:
+            continue
+
+        source = prepare_evidence([item])
+        if not source:
+            continue
+
+        source_label = source[0].split("\n", 1)[0]
+        supported.append((score, text, source_label))
+        seen_text.add(normalized_text)
+
+    if not supported:
+        return (
+            "The retrieved academic evidence is insufficient "
+            "to answer this question reliably."
         )
 
-        if len(valid) >= max_sentences:
-            break
+    supported.sort(key=lambda item: item[0], reverse=True)
+    selected = supported[:3]
 
     return " ".join(
-        valid
+        f"{text} {source_label}"
+        for _, text, source_label in selected
     )
 
+EXPLICIT_RESEARCH_GAP_PATTERN = re.compile(
+    r"\b(?:research gaps?|gap in (?:the )?(?:literature|research)|"
+    r"underexplored|unexplored|little research|few studies|"
+    r"not been studied|remains? unclear|lack of research|"
+    r"(?:has|have) not been accompanied by (?:a )?systematic synthesis|"
+    r"lacking (?:a )?(?:systematic )?(?:analysis|evaluation|synthesis|"
+    r"summarization|understanding|exploration)|"
+    r"lack(?:s|ing)? of (?:a )?(?:systematic )?(?:analysis|evaluation|"
+    r"synthesis|summarization|understanding|exploration))\b",
+    re.IGNORECASE,
+)
+FUTURE_RESEARCH_PATTERN = re.compile(
+    r"\b(?:future work|future research|future directions?|future trends?|"
+    r"prospective avenues?|further research|need for further "
+    r"(?:research|exploration)|should be explored|merits? further "
+    r"investigation)\b",
+    re.IGNORECASE,
+)
+SPECIFIC_RESEARCH_FOCUS_PATTERN = re.compile(
+    r"\b(?:super[- ]long contexts?|long contexts?|robustness|retrieval|"
+    r"generation|evaluation|reasoning|noise|contradictory information|"
+    r"adversarial|counterfactual|integration|domain adaptation)\b",
+    re.IGNORECASE,
+)
+RESEARCH_CHALLENGE_PATTERN = re.compile(
+    r"\b(?:challenge\w*|drawback\w*|limitation\w*|noise|"
+    r"contradictory information|adversarial|counterfactual|robustness|"
+    r"scaling laws?|production[- ]ready|engineering requirements|"
+    r"optimal integration|parameter count)\b",
+    re.IGNORECASE,
+)
+SPECIFIC_RESEARCH_CHALLENGE_PATTERN = re.compile(
+    r"\b(?:noise|contradictory information|adversarial|counterfactual|"
+    r"robustness|detrimentally affect|adversely affect|degrad\w*|"
+    r"reduce\w* (?:the )?(?:quality|accuracy|performance)|"
+    r"applicability to RAG remains uncertain|"
+    r"parameter count in RAG models? still lags|"
+    r"optimal integration of RAG and fine[- ]tuning|"
+    r"critical engineering challenges? that remain to be addressed|"
+    r"retrieval efficiency|document recall in large knowledge bases|"
+    r"ensuring data security)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_research_gap_evidence(text):
+    text = clean_text(text)
+    categories = set()
+
+    if EXPLICIT_RESEARCH_GAP_PATTERN.search(text):
+        categories.add("gap")
+    if FUTURE_RESEARCH_PATTERN.search(text):
+        categories.add("direction")
+    if (
+        RESEARCH_CHALLENGE_PATTERN.search(text)
+        and SPECIFIC_RESEARCH_CHALLENGE_PATTERN.search(text)
+    ):
+        categories.add("challenge")
+
+    return categories
+
+
+def research_gap_evidence_score(text):
+    categories = classify_research_gap_evidence(text)
+    if "gap" in categories:
+        return 12
+    if "challenge" in categories:
+        return 10
+    if "direction" in categories and SPECIFIC_RESEARCH_FOCUS_PATTERN.search(text):
+        return 9
+    if "direction" in categories:
+        return 2
+    return 0
+
+
+def summarize_research_gap_evidence(text):
+    text = clean_text(text)
+    summaries = []
+
+    def add(category, summary):
+        summaries.append((category, summary))
+
+    if (
+        re.search(r"not been accompanied by a systematic synthesis", text, re.I)
+        or re.search(r"lack\w* a systematic synthesis", text, re.I)
+    ):
+        add(
+            "gap",
+            "The surveyed RAG literature had grown rapidly without a systematic "
+            "synthesis of its broader trajectory."
+        )
+    if re.search(r"lacking analysis and summarization.*evaluat", text, re.I):
+        add(
+            "gap",
+            "RAG research emphasized methods more than analysis and synthesis "
+            "of how to evaluate RAG."
+        )
+
+    if re.search(r"applicability to RAG remains uncertain", text, re.I):
+        add(
+            "challenge",
+            "Whether language-model scaling laws apply to RAG remains uncertain."
+        )
+    if re.search(r"parameter count in RAG models? still lags", text, re.I):
+        add(
+            "challenge",
+            "The passage also reports that RAG model parameter counts lag behind "
+            "those of language models."
+        )
+    if re.search(r"possibility of an inverse scaling law", text, re.I):
+        add(
+            "direction",
+            "The authors identify whether smaller RAG models can outperform "
+            "larger ones as a question meriting further investigation."
+        )
+
+    if re.search(r"optimal integration of RAG and fine[- ]tuning", text, re.I):
+        add(
+            "challenge",
+            "The optimal way to combine RAG with fine-tuning—sequentially, "
+            "alternately, or through joint training—remains an open technical "
+            "question."
+        )
+
+    if (
+        re.search(r"critical engineering challenges?.*remain to be addressed", text, re.I)
+        or re.search(r"production[- ]ready RAG", text, re.I)
+    ):
+        if re.search(r"retrieval efficiency", text, re.I):
+            add(
+                "challenge",
+                "Production RAG still needs more efficient retrieval."
+            )
+        if re.search(r"document recall in large knowledge bases", text, re.I):
+            add(
+                "challenge",
+                "Improving document recall in large knowledge bases remains an "
+                "engineering challenge."
+            )
+        if re.search(r"data security|inadvertent disclosure", text, re.I):
+            add(
+                "challenge",
+                "Preventing disclosure of document sources or metadata is also "
+                "an unresolved production concern."
+            )
+
+    if re.search(r"noise or contradictory information.*detrimentally affect", text, re.I):
+        add(
+            "challenge",
+            "Noise or contradictory retrieved information can reduce RAG output "
+            "quality."
+        )
+    if re.search(r"resistance to such adversarial or counterfactual inputs", text, re.I):
+        add(
+            "challenge",
+            "The authors identify improved resistance to adversarial or "
+            "counterfactual inputs as an active robustness concern."
+        )
+
+    if re.search(r"super[- ]long contexts?.*future research trends?", text, re.I):
+        add(
+            "direction",
+            "The authors identify developing RAG methods for super-long contexts "
+            "as a future research direction."
+        )
+    if re.search(r"need for further research.*robustness", text, re.I):
+        add(
+            "direction",
+            "The authors call for further research into RAG robustness."
+        )
+
+    return list(dict.fromkeys(summaries))
+
+
+def generate_research_gap_answer(evidence):
+    section_titles = {
+        "gap": "Author-stated research gaps",
+        "challenge": (
+            "Author-stated challenges and open technical questions "
+            "(not necessarily explicit research gaps)"
+        ),
+        "direction": (
+            "Author-stated future directions (not themselves proof of a research gap)"
+        ),
+    }
+    claims = {category: {} for category in section_titles}
+    sources = {}
+    seen_claims = set()
+
+    for item in evidence:
+        if not isinstance(item, dict):
+            continue
+        text = clean_text(item.get("text", ""))
+        if not text:
+            continue
+        categories = classify_research_gap_evidence(text)
+        summaries = summarize_research_gap_evidence(text)
+        if not categories or not summaries:
+            continue
+        citation = prepare_evidence([item])
+        if not citation:
+            continue
+        source_key = (
+            clean_text(item.get("paper_id", "")),
+            clean_text(item.get("page", item.get("page_number", ""))),
+            clean_text(item.get("chunk_id", "")),
+        )
+        if source_key not in sources:
+            sources[source_key] = (
+                len(sources) + 1,
+                citation[0].split("\n", 1)[0],
+            )
+        source_number = sources[source_key][0]
+        for category, summary in summaries:
+            if category not in categories:
+                continue
+            claim_key = (category, source_number, summary.casefold())
+            if claim_key in seen_claims:
+                continue
+            claims[category].setdefault(source_number, []).append(summary)
+            seen_claims.add(claim_key)
+
+    if not any(claims.values()):
+        return (
+            "The retrieved academic evidence does not explicitly identify "
+            "a research gap, a specific challenge, or a directly relevant "
+            "future direction."
+        )
+
+    answer_sections = []
+    for category, heading in section_titles.items():
+        bullets = []
+        for source_number, summaries in claims[category].items():
+            bullets.append(
+                f"- {' '.join(summaries)} [{source_number}]"
+            )
+        if bullets:
+            answer_sections.append(f"{heading}:\n" + "\n".join(bullets))
+
+    if not claims["gap"]:
+        answer_sections.insert(
+            0, "The retrieved passages do not explicitly state a research gap."
+        )
+    answer_sections.append(
+        "Challenges and future directions are distinguished from explicit "
+        "research gaps; no additional gaps are inferred."
+    )
+    answer_sections.append(
+        "Sources:\n"
+        + "\n".join(
+            f"[{number}] {source_label}"
+            for number, source_label in sources.values()
+        )
+    )
+    return "\n\n".join(answer_sections)
+
+
+def generate_evidence_summary(heading, evidence, max_items=6):
+    points = []
+    seen = set()
+
+    for item in evidence:
+        if not isinstance(item, dict):
+            continue
+        text = clean_text(item.get("text", ""))
+        # Remove stray list markers from the start of an evidence passage.
+        text = re.sub(r"^(?:[-*?]\s*|\d+[.)]\s*)+", "", text).strip()
+        normalized = text.casefold()
+        if not text or normalized in seen:
+            continue
+
+        citations = prepare_evidence([item])
+        if not citations:
+            continue
+        source_label = citations[0].split("\n", 1)[0]
+        points.append(f"- {text} {source_label}")
+        seen.add(normalized)
+        if len(points) >= max_items:
+            break
+
+    if not points:
+        return (
+            "The retrieved academic evidence is insufficient "
+            "to answer this question reliably."
+        )
+
+    return heading + ":\n\n" + "\n\n".join(points)
+
+
+def is_generated_answer_grounded(answer, evidence):
+    prepared = prepare_evidence(evidence)
+    source_items = {
+        item.split("\n", 1)[0]: item.split("\n", 1)[1]
+        for item in prepared
+        if "\n" in item
+    }
+    if not answer or not source_items:
+        return False
+
+    for line in str(answer).splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("Evidence fallback (Qwen"):
+            continue
+        if line.endswith(":") and line.startswith("The selected evidence "):
+            continue
+        labels = [label for label in source_items if label in line]
+        if not labels:
+            return False
+
+        line_text = line
+        for label in labels:
+            line_text = line_text.replace(label, "")
+        claims = re.split(r"(?<=[.!?])\s+", line_text)
+        for claim in claims:
+            normalized_claim = " ".join(
+                re.findall(r"[a-z0-9]+", claim.lower())
+            )
+            if not normalized_claim:
+                continue
+
+            if not any(
+                normalized_claim
+                in " ".join(re.findall(r"[a-z0-9]+", source_items[label].lower()))
+                for label in labels
+            ):
+                return False
+
+    return True
+
 
 # ============================================================
-# MODEL GENERATION
+# END OF PART 1
+# Append Part 2 below this line.
+# Do not run the file until Parts 2 and 3 are added.
 # ============================================================
 
-def generate_with_model(
-    prompt,
-    max_new_tokens=MAX_NEW_TOKENS
-):
+# ============================================================
+# PART 2: QUESTION-SPECIFIC ANSWER INSTRUCTIONS
+# ============================================================
+
+def instructions_for_type(qtype):
+
+    instructions = {
+        "DEFINITION": (
+            "Define the requested concept using only passages that explicitly "
+            "explain it. Describe components or how it works only when the "
+            "evidence states them. Do not add evaluation metrics, architecture "
+            "details, or other claims that are not explicit in the evidence. "
+            "If the evidence does not define the requested concept, say that "
+            "the retrieved evidence is insufficient."
+        ),
+
+        "HOW": (
+            "Explain how the process works in a logical sequence. "
+            "Use numbered steps when supported by the evidence."
+        ),
+
+        "LIMITATION": (
+            "Identify limitations, challenges, drawbacks, "
+            "constraints, or failure cases explicitly supported "
+            "by the retrieved evidence. Do not replace limitations "
+            "with benefits or general descriptions. Explain each "
+            "limitation clearly and do not invent new limitations."
+        ),
+
+        "RESEARCH_GAP": (
+            "Identify research gaps only when supported by the "
+            "retrieved evidence. Distinguish explicitly stated "
+            "research gaps from possible future directions."
+        ),
+
+        "EVALUATION": (
+            "Describe only evaluation methods and metrics explicitly stated "
+            "in the retrieved evidence. Do not add familiar metrics or "
+            "evaluation procedures from general knowledge. If the evidence "
+            "does not support the requested detail, say so."
+        ),
+
+        "LONG_CONTEXT": (
+            "Discuss the relationship between RAG and long-context language "
+            "models using only the retrieved passages that address long "
+            "contexts. Do not substitute generic claims about language-model "
+            "limitations. If the evidence is insufficient, say so."
+        ),
+
+        "COMPARISON": (
+            "Compare the requested concepts using evidence-based "
+            "differences. Explain similarities and differences "
+            "only when supported by the retrieved material."
+        ),
+
+        "DATASET": (
+            "Describe dataset names, sources, sizes, and uses "
+            "only when those details are available in the evidence. "
+            "Never invent dataset statistics."
+        ),
+
+        "TECHNIQUE": (
+            "Explain the relevant method, technique, algorithm, "
+            "or approach, including its purpose and operation "
+            "when supported by the evidence."
+        ),
+
+        "METRIC": (
+            "Explain evaluation metrics and reported results only "
+            "when available in the evidence. Do not invent "
+            "numerical results or performance values."
+        ),
+
+        "GENERAL": (
+            "Answer the question directly and clearly using "
+            "the retrieved academic evidence."
+        ),
+    }
+
+    return instructions.get(qtype, instructions["GENERAL"])
+
+
+# ============================================================
+# PART 2: GENERATE ANSWER USING QWEN
+# ============================================================
+
+def generate_with_model(question, evidence_text, qtype):
+
+    tokenizer, model = load_model()
+
+    system_message = (
+        "You are an academic research assistant. "
+        "Every factual claim in your answer must be directly supported by "
+        "the selected academic evidence provided by the user. Use no facts "
+        "from model memory or outside knowledge. Do not invent facts, authors, "
+        "paper titles, datasets, citations, research findings, "
+        "or numerical results. If the evidence is insufficient, "
+        "say so clearly. Write in clear, formal academic English. "
+        "Cite factual claims using only the source labels attached to the "
+        "specific evidence supporting each claim. Never create a citation "
+        "or associate a claim with a source that does not support it."
+    )
+
+    user_message = f"""
+RESEARCH QUESTION:
+{question}
+
+QUESTION CATEGORY:
+{qtype}
+
+ANSWER INSTRUCTIONS:
+{instructions_for_type(qtype)}
+
+RETRIEVED ACADEMIC EVIDENCE:
+{evidence_text}
+
+RESPONSE REQUIREMENTS:
+1. Answer the research question directly.
+2. Each factual claim must be entailed by one or more supplied evidence passages.
+3. Use no outside knowledge, including familiar metrics, methods, or citations.
+4. Cite each claim with the exact source label of supporting evidence.
+5. If evidence does not answer part or all of the question, explicitly state
+   that the selected evidence is insufficient; do not fill gaps from memory.
+6. Do not invent references, statistics, methods, metrics, or findings.
+7. Avoid repeating the same point and keep the answer focused.
+
+Write the final answer:
+"""
 
     messages = [
         {
+            "role": "system",
+            "content": system_message,
+        },
+        {
             "role": "user",
-            "content": prompt
-        }
+            "content": user_message,
+        },
     ]
 
-    try:
-
-        formatted_prompt = (
-            tokenizer.apply_chat_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=True
-            )
-        )
-
-    except Exception:
-
-        formatted_prompt = prompt
+    prompt = tokenizer.apply_chat_template(
+        messages,
+        tokenize=False,
+        add_generation_prompt=True,
+    )
 
     inputs = tokenizer(
-        formatted_prompt,
+        prompt,
         return_tensors="pt",
-        truncation=True,
-        max_length=2048
-    )
-
-    inputs = {
-        key: value.to(DEVICE)
-        for key, value in inputs.items()
-    }
+    ).to(model.device)
 
     with torch.no_grad():
-
-        outputs = model.generate(
-
+        output_ids = model.generate(
             **inputs,
-
-            max_new_tokens=max_new_tokens,
-
+            max_new_tokens=MAX_NEW_TOKENS,
             do_sample=False,
-
-            repetition_penalty=REPETITION_PENALTY,
-
-            pad_token_id=(
-                tokenizer.eos_token_id
-            )
-
+            repetition_penalty=1.08,
+            pad_token_id=tokenizer.eos_token_id,
         )
 
-    generated = outputs[
-        0
-    ][
-        inputs["input_ids"].shape[1]:
-    ]
+    # Decode only newly generated tokens, not the prompt.
+    input_length = inputs["input_ids"].shape[1]
+
+    generated_tokens = output_ids[0][input_length:]
 
     answer = tokenizer.decode(
-        generated,
-        skip_special_tokens=True
+        generated_tokens,
+        skip_special_tokens=True,
     )
 
-    return clean_generated_text(
-        answer
+    return clean_text(answer)
+
+
+def explain_limitation(text):
+    text = clean_text(text)
+    single_retrieval_step = re.search(
+        r"\b(?:single|singular|one|once)\b(?:\s+\([^)]*\))?"
+        r"\s+retrieval step\b",
+        text,
+        re.IGNORECASE,
+    )
+    limited_reasoning_evidence = (
+        re.search(r"\b(?:insufficient|limited scope)\b", text, re.IGNORECASE)
+        and re.search(r"\bmulti[- ]step reasoning\b", text, re.IGNORECASE)
     )
 
-
-# ============================================================
-# CLEAN EVIDENCE
-# ============================================================
-
-def clean_evidence_for_answer(
-    evidence,
-    question
-):
-
-    cleaned = []
-
-    qtype = question_type(
-        question
-    )
-
-    seen = []
-
-    for item in evidence:
-
-        if not isinstance(
-            item,
-            dict
-        ):
-            continue
-
-        text = item.get(
-            "text",
-            ""
-        )
-
-        text = clean_text(
-            text
-        )
-
-        if not text:
-            continue
-
-        lower = text.lower()
-
-        # ----------------------------------------------------
-        # REMOVE REFERENCE-HEAVY CHUNKS
-        # ----------------------------------------------------
-
-        reference_signals = [
-            "doi:",
-            "https://doi.org/",
-            "references",
-            "bibliography",
-            "proceedings of"
-        ]
-
-        reference_count = sum(
-            signal in lower
-            for signal in reference_signals
-        )
-
-        if reference_count >= 2:
-            continue
-
-        if (
-            lower.count("[")
-            >= 8
-        ):
-            continue
-
-        # ----------------------------------------------------
-        # LIMITATION-SPECIFIC CLEANING
-        # ----------------------------------------------------
-
-        if qtype == "LIMITATION":
-
-            sentences = split_sentences(
-                text
+    if single_retrieval_step and limited_reasoning_evidence:
+        if re.search(r"\binefficien\w*\b", text, re.IGNORECASE):
+            return (
+                "A single retrieval step can be inefficient and may provide "
+                "too little information for complex, multi-step reasoning."
             )
-
-            limitation_sentences = []
-
-            for sentence in sentences:
-
-                s = sentence.lower()
-
-                # Strong limitation signals
-                limitation_signals = [
-                    "limitation",
-                    "limitations",
-                    "challenge",
-                    "challenges",
-                    "drawback",
-                    "drawbacks",
-                    "weakness",
-                    "weaknesses",
-                    "difficult",
-                    "difficulty",
-                    "difficulties",
-                    "struggle",
-                    "struggles",
-                    "insufficient",
-                    "inefficient",
-                    "inefficiency",
-                    "fragile",
-                    "restrict",
-                    "restriction",
-                    "constrain",
-                    "constraining",
-                    "problem",
-                    "problems",
-                    "lack of",
-                    "limited",
-                    "limiting",
-                    "cannot",
-                    "unable"
-                ]
-
-                if any(
-                    signal in s
-                    for signal in limitation_signals
-                ):
-
-                    # Remove obvious navigation text
-                    if (
-                        "this paper" in s
-                        and
-                        "limitation" not in s
-                        and
-                        "challenge" not in s
-                    ):
-                        continue
-
-                    limitation_sentences.append(
-                        sentence
-                    )
-
-            if limitation_sentences:
-
-                for sentence in limitation_sentences:
-
-                    if not is_duplicate(
-                        sentence,
-                        seen
-                    ):
-
-                        cleaned.append(
-                            {
-                                "text": sentence,
-                                "paper_id": item.get(
-                                    "paper_id",
-                                    ""
-                                ),
-                                "page_number": item.get(
-                                    "page_number",
-                                    item.get(
-                                        "page",
-                                        ""
-                                    )
-                                )
-                            }
-                        )
-
-                        seen.append(
-                            sentence
-                        )
-
-            continue
-
-        # ----------------------------------------------------
-        # NORMAL EVIDENCE
-        # ----------------------------------------------------
-
-        if not is_duplicate(
-            text,
-            seen
-        ):
-
-            cleaned.append(
-                {
-                    "text": text,
-                    "paper_id": item.get(
-                        "paper_id",
-                        ""
-                    ),
-                    "page_number": item.get(
-                        "page_number",
-                        item.get(
-                            "page",
-                            ""
-                        )
-                    )
-                }
-            )
-
-            seen.append(
-                text
-            )
-
-    return cleaned
-
-
-# ============================================================
-# DEFINITION ANSWER
-# ============================================================
-
-def generate_definition_answer(
-    question,
-    evidence
-):
-
-    combined = " ".join(
-        item["text"]
-        for item in evidence
-    ).lower()
-
-    if (
-        "retrieval-augmented generation"
-        in combined
-        or
-        "retrieval augmented generation"
-        in combined
-    ):
-
         return (
-            "Retrieval-Augmented Generation (RAG) "
-            "is a technique that enables generative "
-            "models to incorporate relevant document "
-            "fragments into their inputs. It uses "
-            "external knowledge or retrieved information "
-            "to enhance language-model generation."
+            "A single retrieval step may provide too little information for "
+            "complex, multi-step reasoning."
         )
 
-    prompt = f"""
-Answer the following definition question using ONLY
-the supplied evidence.
-
-Question:
-{question}
-
-Evidence:
-{" ".join(item["text"] for item in evidence[:3])}
-
-Give a concise academic definition in 1–2 sentences.
-
-Do not add outside information.
-Do not invent facts.
-Do not mention authors or citations.
-"""
-
-    return keep_complete_sentences(
-        generate_with_model(
-            prompt,
-            max_new_tokens=80
-        ),
-        max_sentences=2
-    )
+    return text
 
 
 # ============================================================
-# HOW ANSWER
+# END OF PART 2
+# Append Part 3 below this line.
 # ============================================================
 
-def generate_how_answer(
-    question,
-    evidence
-):
+# ============================================================
+# PART 3: MAIN ANSWER GENERATION FUNCTION
+# Compatible with rag_pipeline.py
+# ============================================================
+
+
+def generate_answer(question, evidence):
+    question = clean_text(question)
+
+    if not question:
+        return "Please provide a research question."
 
     if not evidence:
-
         return (
-            "The retrieved evidence is insufficient "
-            "to explain the process."
+            "The retrieved academic evidence is insufficient "
+            "to answer this question reliably."
         )
 
-    combined = " ".join(
-        item["text"]
-        for item in evidence
-    ).lower()
-
-    rag_signals = [
-        "embedding",
-        "vector",
-        "retriev",
-        "query",
-        "knowledge base",
-        "document",
-        "generator",
-        "generative model",
-        "language model"
-    ]
-
-    signal_count = sum(
-        1
-        for signal in rag_signals
-        if signal in combined
-    )
-
-    if (
-        "retrieval" in combined
-        and signal_count >= 3
-    ):
-
-        return (
-            "Retrieval-Augmented Generation (RAG) "
-            "first converts the user query into an "
-            "embedding and compares it with stored "
-            "document embeddings to retrieve relevant "
-            "text chunks. These retrieved chunks are "
-            "then provided to the language model as "
-            "context, which uses the retrieved "
-            "information to generate the final answer."
-        )
-
-    evidence_text = "\n".join(
-        f"- {item['text']}"
-        for item in evidence[:5]
-    )
-
-    prompt = f"""
-Explain how the process in the question works.
-
-Question:
-{question}
-
-Use ONLY the evidence below.
-
-Evidence:
-{evidence_text}
-
-Rules:
-- Give exactly 2 complete sentences.
-- Explain the process in logical order.
-- Do not introduce outside knowledge.
-- Do not invent steps.
-- Do not invent technical details.
-- Do not mention authors or citations.
-- Do not use numbered lists.
-- Do not end with an incomplete sentence.
-"""
-
-    answer = generate_with_model(
-        prompt,
-        max_new_tokens=100
-    )
-
-    return keep_complete_sentences(
-        answer,
-        max_sentences=2
-    )
-
-
-# ============================================================
-# COMPARISON ANSWER
-# ============================================================
-
-def generate_comparison_answer(
-    question,
-    evidence
-):
-
-    if not evidence:
-
-        return (
-            "The retrieved evidence is "
-            "insufficient for comparison."
-        )
-
-    combined = " ".join(
-        item["text"]
-        for item in evidence
-    ).lower()
-
-    if (
-        "rag" in combined
-        and (
-            "external knowledge" in combined
-            or
-            "knowledge base" in combined
-            or
-            "document fragments" in combined
-            or
-            "retrieved" in combined
-        )
-    ):
-
-        return (
-            "Traditional language-model generation "
-            "generates responses from the information "
-            "available in the model input, whereas "
-            "Retrieval-Augmented Generation (RAG) "
-            "incorporates relevant information from "
-            "external knowledge sources or retrieved "
-            "documents. RAG therefore allows the "
-            "generative model to use retrieved "
-            "information when producing its response."
-        )
-
-    prompt = f"""
-Compare the concepts in the question using ONLY
-the supplied evidence.
-
-Question:
-{question}
-
-Evidence:
-{" ".join(item["text"] for item in evidence[:4])}
-
-Give exactly 2 complete sentences.
-
-Do not introduce outside information.
-Do not invent differences.
-Do not declare a winner.
-"""
-
-    answer = generate_with_model(
-        prompt,
-        max_new_tokens=100
-    )
-
-    return keep_complete_sentences(
-        answer,
-        max_sentences=2
-    )
-
-
-# ============================================================
-# LIMITATION ANSWER
-# ============================================================
-
-def generate_limitations(
-    question,
-    evidence
-):
-
-    if not evidence:
-
-        return []
-
-    limitations = []
-
-    # --------------------------------------------------------
-    # IMPORTANT:
-    # Do NOT ask the small LLM to invent limitations.
-    # We use the retrieved evidence directly.
-    # --------------------------------------------------------
-
-    for item in evidence:
-
-        text = clean_text(
-            item.get(
-                "text",
-                ""
-            )
-        )
-
-        if not text:
-            continue
-
-        sentences = split_sentences(
-            text
-        )
-
-        for sentence in sentences:
-
-            sentence_lower = (
-                sentence.lower()
-            )
-
-            limitation_signals = [
-
-                "limitation",
-                "limitations",
-
-                "challenge",
-                "challenges",
-
-                "drawback",
-                "drawbacks",
-
-                "weakness",
-                "weaknesses",
-
-                "difficult",
-                "difficulty",
-                "difficulties",
-
-                "struggle",
-                "struggles",
-
-                "insufficient",
-
-                "inefficient",
-                "inefficiency",
-
-                "fragile",
-
-                "restrict",
-                "restriction",
-
-                "constrain",
-                "constraining",
-
-                "problem",
-                "problems",
-
-                "lack of",
-
-                "limited",
-                "limiting",
-
-                "cannot",
-                "unable"
-            ]
-
-            if not any(
-                signal in sentence_lower
-                for signal in limitation_signals
-            ):
-                continue
-
-            # ------------------------------------------------
-            # Reject navigation / bibliography statements
-            # ------------------------------------------------
-
-            bad_patterns = [
-
-                "this paper presents",
-
-                "this paper proposes",
-
-                "this paper introduces",
-
-                "this article presents",
-
-                "this study presents",
-
-                "we propose",
-
-                "we present",
-
-                "we introduce",
-
-                "table ",
-
-                "figure ",
-
-                "references"
-            ]
-
-            if any(
-                pattern in sentence_lower
-                for pattern in bad_patterns
-            ):
-                continue
-
-            # ------------------------------------------------
-            # Avoid very short fragments
-            # ------------------------------------------------
-
-            if len(sentence.split()) < 8:
-                continue
-
-            # ------------------------------------------------
-            # Avoid duplicates
-            # ------------------------------------------------
-
-            if is_duplicate(
-                sentence,
-                limitations
-            ):
-                continue
-
-            limitations.append(
-                sentence
-            )
-
-            if len(limitations) >= 3:
-                return limitations
-
-    return limitations
-
-
-# ============================================================
-# GENERAL ANSWER
-# ============================================================
-
-def generate_general_answer(
-    question,
-    evidence
-):
-
-    if not evidence:
-
-        return (
-            "The retrieved evidence is insufficient "
-            "to provide a source-grounded answer."
-        )
-
-    evidence_text = "\n".join(
-        f"- {item['text']}"
-        for item in evidence[:5]
-    )
-
-    prompt = f"""
-Answer the academic question using ONLY the
-supplied evidence.
-
-Question:
-{question}
-
-Evidence:
-{evidence_text}
-
-Rules:
-- Give 2–3 complete sentences.
-- Directly answer the question.
-- Do not introduce outside knowledge.
-- Do not invent facts.
-- Do not invent citations.
-- Do not mention evidence numbers.
-- Do not mention authors unless necessary.
-"""
-
-    answer = generate_with_model(
-        prompt,
-        max_new_tokens=100
-    )
-
-    return keep_complete_sentences(
-        answer,
-        max_sentences=3
-    )
-
-
-# ============================================================
-# MAIN PUBLIC FUNCTION
-# ============================================================
-
-def generate_answer(
-    question,
-    evidence
-):
-
-    if not evidence:
-
-        return (
-            "The retrieved evidence is insufficient "
-            "to provide a source-grounded answer."
-        )
-
-    qtype = question_type(
-        question
-    )
-
-    print(
-        f"Detected question type: {qtype}"
-    )
-
-    # --------------------------------------------------------
-    # CLEAN EVIDENCE
-    # --------------------------------------------------------
-
-    clean_evidence = (
-        clean_evidence_for_answer(
-            evidence,
-            question
-        )
-    )
-
-    if not clean_evidence:
-
-        return (
-            "The retrieved evidence is insufficient "
-            "to provide a source-grounded answer."
-        )
-
-    # --------------------------------------------------------
-    # DEFINITION
-    # --------------------------------------------------------
+    qtype = question_type(question)
 
     if qtype == "DEFINITION":
+        return generate_definition_answer(evidence)
 
-        return generate_definition_answer(
-            question,
-            clean_evidence
+    if qtype == "RESEARCH_GAP":
+        return generate_research_gap_answer(evidence)
+
+    if qtype == "EVALUATION":
+        evaluation_evidence = [
+            item for item in evidence
+            if not (
+                isinstance(item, dict)
+                and re.search(
+                    r"\b(?:f1(?:-score)?|f1 scores?)\b",
+                    clean_text(item.get("text", "")),
+                    re.IGNORECASE,
+                )
+            )
+        ]
+        return generate_evidence_summary(
+            "The selected evidence describes these evaluation methods and measures",
+            evaluation_evidence,
+            max_items=10,
         )
 
-    # --------------------------------------------------------
-    # LIMITATION
-    # --------------------------------------------------------
+    if qtype == "LONG_CONTEXT":
+        return generate_evidence_summary(
+            "The selected evidence describes these RAG and long-context trade-offs "
+            "and future directions",
+            evidence,
+        )
 
+    # For limitations questions, return only relevant statements
+    # from the retrieved papers instead of asking the small model
+    # to invent a broader explanation.
     if qtype == "LIMITATION":
-
-        limitations = generate_limitations(
-            question,
-            clean_evidence
+        limitation_patterns = re.compile(
+            r"\b("
+            r"cannot be guaranteed|"
+            r"fail(?:s|ed)? to align|"
+            r"misalign\w*|"
+            r"constrained|"
+            r"constraint\w*|"
+            r"insufficient|"
+            r"limitation\w*|"
+            r"drawback\w*|"
+            r"shortcoming\w*|"
+            r"challeng\w*|"
+            r"difficult\w*|"
+            r"substantial noise|"
+            r"noise|"
+            r"contradictory information|"
+            r"detrimentally affect|"
+            r"does not always solve|"
+            r"hallucination\w*|"
+            r"inaccurate|"
+            r"cannot find|"
+            r"unable to find|"
+            r"lack(?:s|ing)? mechanisms|"
+            r"lack of|"
+            r"remains constrained|"
+            r"overlong inference time|"
+            r"long response time|"
+            r"reasoning depth|"
+            r"retrieval adequacy|"
+            r"retrieval accuracy|"
+            r"iterative feedback|"
+            r"latency|"
+            r"ethical considerations|"
+            r"dynamic retrieval"
+            r")\b",
+            re.IGNORECASE,
         )
 
-        if not limitations:
+        excluded_phrases = [
+            "to address this limitation",
+            "designed to address this problem",
+            "has been developed to address",
+            "has motivated researchers",
+            "tackle the aforementioned challenges",
+            "promising solution",
+        ]
 
+        grounded_points = []
+        seen = set()
+
+        for item in evidence:
+            if not isinstance(item, dict):
+                continue
+
+            text = clean_text(item.get("text", ""))
+
+            if not text or not limitation_patterns.search(text):
+                continue
+
+            lower = text.lower()
+
+            if any(
+                phrase in lower
+                for phrase in excluded_phrases
+            ):
+                continue
+
+            normalized = text.lower()
+
+            if normalized in seen:
+                continue
+
+            title = clean_text(
+                item.get("title", "Untitled paper")
+            )
+            paper_id = clean_text(
+                item.get("paper_id", "Unknown")
+            )
+            page = clean_text(
+                item.get("page", item.get("page_number", "Unknown"))
+            )
+
+            source = prepare_evidence([item])
+            source_label = (
+                source[0].split("\n", 1)[0]
+                if source
+                else (
+                    f"[Source: {title}; Paper ID: {paper_id}; "
+                    f"Page: {page}]"
+                )
+            )
+            explanation = explain_limitation(text)
+            grounded_points.append(f"- {explanation} {source_label}")
+
+            seen.add(normalized)
+
+            if len(grounded_points) >= 6:
+                break
+
+        if not grounded_points:
             return (
-                "The retrieved evidence does not "
-                "contain enough explicit information "
-                "to identify a grounded limitation."
+                "The retrieved academic evidence does not contain "
+                "enough directly relevant information to identify "
+                "the limitations reliably."
             )
 
-        output = []
-
-        for i, limitation in enumerate(
-            limitations,
-            start=1
-        ):
-
-            output.append(
-                f"Limitation {i}: {limitation}"
-            )
-
-        return "\n\n".join(
-            output
+        return (
+            "The retrieved academic literature reports the "
+            "following limitations or challenges:\n\n"
+            + "\n\n".join(grounded_points)
+            + "\n\nThese points summarize the retrieved passages. "
+            "They should not be interpreted as an exhaustive list "
+            "of all limitations of RAG."
         )
 
-    # --------------------------------------------------------
-    # HOW
-    # --------------------------------------------------------
+    # Other question categories continue to use Qwen.
+    prepared_evidence = prepare_evidence(evidence)
 
-    if qtype == "HOW":
-
-        return generate_how_answer(
-            question,
-            clean_evidence
+    if not prepared_evidence:
+        return (
+            "The retrieved academic evidence is insufficient "
+            "to answer this question reliably."
         )
 
-    # --------------------------------------------------------
-    # COMPARISON
-    # --------------------------------------------------------
-
-    if qtype == "COMPARISON":
-
-        return generate_comparison_answer(
-            question,
-            clean_evidence
+    evidence_text = "\n\n".join(
+        f"Evidence {number}:\n{item}"
+        for number, item in enumerate(
+            prepared_evidence,
+            start=1,
         )
-
-    # --------------------------------------------------------
-    # GENERAL
-    # --------------------------------------------------------
-
-    return generate_general_answer(
-        question,
-        clean_evidence
     )
+
+    print(f"Detected question type: {qtype}")
+    print(f"Evidence items supplied: {len(prepared_evidence)}")
+
+    try:
+        answer = generate_with_model(
+            question=question,
+            evidence_text=evidence_text,
+            qtype=qtype,
+        )
+    except Exception as error:
+        return (
+            "Evidence fallback (Qwen generation unavailable; "
+            f"{type(error).__name__}):\n"
+            + generate_evidence_summary(
+                "The selected evidence supports the following statements",
+                evidence,
+            )
+        )
+
+    if not is_generated_answer_grounded(answer, evidence):
+        return (
+            "Evidence fallback (Qwen output not verified against the "
+            "selected passages):\n"
+            + generate_evidence_summary(
+            "The selected evidence supports the following statements",
+            evidence,
+            )
+        )
+
+    if not answer:
+        return (
+            "The language model did not produce a usable answer. "
+            "Please try again."
+        )
+
+    return answer
 
 
 # ============================================================
-# MODULE TEST
+# CLASSIFICATION TEST
+# This test does not load Qwen.
 # ============================================================
 
 if __name__ == "__main__":
 
-    print()
+    print("\nQUESTION CLASSIFICATION TEST")
+    print("=" * 60)
 
-    print(
-        "LLM Generator"
-    )
+    test_questions = [
+        "What is Retrieval-Augmented Generation?",
+        "What are the limitations of Retrieval-Augmented Generation?",
+        "How does Retrieval-Augmented Generation work?",
+        "Compare RAG with a standalone language model.",
+        "Which datasets are used to evaluate RAG?",
+        "What research gaps remain in RAG?",
+        "Which evaluation metrics are used for RAG?",
+        "Which techniques are used in RAG?",
+    ]
 
-    print(
-        "Module loaded successfully."
-    )
+    for question in test_questions:
+        print(f"\nQuestion: {question}")
+        print(f"Type: {question_type(question)}")
 
-    print(
-        f"Model: {MODEL_NAME}"
-    )
-
-    print(
-        f"Device: {DEVICE}"
-    )
+    print("\nClassification test completed.")

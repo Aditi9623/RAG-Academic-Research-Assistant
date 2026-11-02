@@ -1,11 +1,15 @@
 import os
 import re
+import html
 import requests
 import pandas as pd
 
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OPENALEX_URL = "https://api.openalex.org/works"
 
-OUTPUT_PATH = "dataset/processed/papers_metadata.csv"
+OUTPUT_PATH = os.path.join(
+    BASE_DIR, "dataset", "processed", "papers_metadata.csv"
+)
 
 # Number of papers requested from OpenAlex before filtering/ranking
 SEARCH_RESULTS = 30
@@ -42,6 +46,28 @@ def normalize_text(text):
     return text.strip()
 
 
+def reconstruct_abstract(inverted_index):
+    """Reconstruct OpenAlex's position-indexed abstract when one is available."""
+    if not isinstance(inverted_index, dict):
+        return ""
+
+    positioned_words = {}
+    for word, positions in inverted_index.items():
+        if not isinstance(positions, list):
+            continue
+        for position in positions:
+            if isinstance(position, int) and position >= 0:
+                positioned_words.setdefault(position, word)
+
+    if not positioned_words:
+        return ""
+
+    return " ".join(
+        positioned_words[position]
+        for position in sorted(positioned_words)
+    )
+
+
 # ============================================================
 # DUPLICATE DETECTION
 # ============================================================
@@ -55,37 +81,58 @@ def get_title_key(title):
 
 def remove_duplicate_papers(papers):
     """
-    Removes duplicate papers based primarily on normalized title.
+    Deduplicate records while retaining useful metadata from every source.
+
+    OpenAlex and Crossref frequently return the same work. Keeping only the
+    first record can discard an abstract or accessible PDF link from the
+    second source, so duplicate records are merged by DOI or normalized title.
     """
-
     unique_papers = []
-    seen_titles = set()
-    seen_dois = set()
+    doi_indexes = {}
+    title_indexes = {}
 
-    for paper in papers:
+    def doi_key(value):
+        return re.sub(
+            r"^https?://(?:dx\.)?doi\.org/", "", str(value or "").strip(), flags=re.I
+        ).rstrip("/").casefold()
 
+    def has_value(value):
+        return value is not None and str(value).strip().casefold() not in {"", "nan", "none"}
+
+    for source in papers:
+        paper = dict(source)
         title = paper.get("title") or ""
-        doi = paper.get("doi") or ""
+        normalized_title = get_title_key(title)
+        normalized_doi = doi_key(paper.get("doi"))
+        duplicate_index = (
+            doi_indexes.get(normalized_doi) if normalized_doi else None
+        )
+        if duplicate_index is None and normalized_title:
+            duplicate_index = title_indexes.get(normalized_title)
 
-        title_key = get_title_key(title)
+        if duplicate_index is None:
+            duplicate_index = len(unique_papers)
+            unique_papers.append(paper)
+        else:
+            existing = unique_papers[duplicate_index]
+            for field in (
+                "openalex_id", "doi", "url", "pdf_url", "abstract",
+                "authors", "year", "open_access", "open_access_status",
+                "relevance_score", "relevance_category",
+            ):
+                if not has_value(existing.get(field)) and has_value(paper.get(field)):
+                    existing[field] = paper[field]
+            sources = [
+                value for value in (existing.get("source_database"), paper.get("source_database"))
+                if has_value(value)
+            ]
+            if sources:
+                existing["source_database"] = "; ".join(dict.fromkeys(sources))
 
-        doi_key = normalize_text(doi)
-
-        # Skip duplicate title
-        if title_key and title_key in seen_titles:
-            continue
-
-        # Skip duplicate DOI
-        if doi_key and doi_key in seen_dois:
-            continue
-
-        if title_key:
-            seen_titles.add(title_key)
-
-        if doi_key:
-            seen_dois.add(doi_key)
-
-        unique_papers.append(paper)
+        if normalized_doi:
+            doi_indexes[normalized_doi] = duplicate_index
+        if normalized_title:
+            title_indexes[normalized_title] = duplicate_index
 
     return unique_papers
 
@@ -96,140 +143,22 @@ def remove_duplicate_papers(papers):
 
 def calculate_relevance_score(title, topic):
     """
-    Calculates a transparent keyword-based relevance score.
+    Scores title overlap with the requested topic.
 
-    Higher score = stronger relationship to the research topic.
+    This is a local ranking aid; OpenAlex supplies the underlying search
+    relevance and this score does not imply scholarly quality.
     """
 
     title_text = normalize_text(title)
     topic_text = normalize_text(topic)
-
-    score = 0
-
-    # --------------------------------------------------------
-    # General topic words
-    # --------------------------------------------------------
-
-    topic_terms = [
-        "rag",
-        "retrieval augmented generation",
-        "retrieval augmented",
-        "large language model",
-        "large language models",
-        "llm",
-        "academic",
-        "research assistant",
-        "research",
-        "literature",
-        "literature review",
-        "research paper",
-        "research papers"
-    ]
-
-    for term in topic_terms:
-
-        term_normalized = normalize_text(term)
-
-        if term_normalized in title_text:
-            score += 5
-
-    # --------------------------------------------------------
-    # Highly important concepts
-    # --------------------------------------------------------
-
-    high_priority_terms = [
-        "academic research",
-        "research assistant",
-        "academic assistant",
-        "literature review",
-        "related work",
-        "research task",
-        "research tasks",
-        "research paper",
-        "academic papers"
-    ]
-
-    for term in high_priority_terms:
-
-        if normalize_text(term) in title_text:
-            score += 12
-
-    # --------------------------------------------------------
-    # RAG-specific terms
-    # --------------------------------------------------------
-
-    rag_terms = [
-        "rag",
-        "retrieval augmented generation",
-        "retrieval-augmented generation",
-        "retrieval augmented",
-        "retrieval-augmented"
-    ]
-
-    for term in rag_terms:
-
-        if normalize_text(term) in title_text:
-            score += 8
-
-    # --------------------------------------------------------
-    # LLM-specific terms
-    # --------------------------------------------------------
-
-    llm_terms = [
-        "large language model",
-        "large language models",
-        "llm",
-        "llms"
-    ]
-
-    for term in llm_terms:
-
-        if normalize_text(term) in title_text:
-            score += 6
-
-    # --------------------------------------------------------
-    # Related research-assistant functionality
-    # --------------------------------------------------------
-
-    functionality_terms = [
-        "assistant",
-        "research",
-        "literature",
-        "retrieval",
-        "question answering",
-        "question-answering",
-        "knowledge",
-        "citation",
-        "academic"
-    ]
-
-    for term in functionality_terms:
-
-        if normalize_text(term) in title_text:
-            score += 3
-
-    # --------------------------------------------------------
-    # Topic word overlap
-    # --------------------------------------------------------
-
-    topic_words = set(
-        word
-        for word in topic_text.split()
-        if len(word) > 2
-    )
-
-    title_words = set(
-        word
-        for word in title_text.split()
-        if len(word) > 2
-    )
-
-    overlap = topic_words.intersection(
-        title_words
-    )
-
-    score += len(overlap) * 2
-
+    ignored_words = {"a", "an", "and", "for", "in", "of", "on", "the", "to"}
+    topic_words = {
+        word for word in topic_text.split()
+        if len(word) > 2 and word not in ignored_words
+    }
+    title_words = set(title_text.split())
+    score = 12 if topic_text and topic_text in title_text else 0
+    score += len(topic_words.intersection(title_words)) * 4
     return score
 
 
@@ -239,13 +168,13 @@ def calculate_relevance_score(title, topic):
 
 def relevance_category(score):
 
-    if score >= 30:
+    if score >= 25:
         return "Highly Relevant"
 
-    if score >= 18:
+    if score >= 15:
         return "Relevant"
 
-    if score >= 10:
+    if score >= 8:
         return "Supporting"
 
     return "Low Relevance"
@@ -259,20 +188,36 @@ def search_academic_papers(
     topic,
     max_results=SEARCH_RESULTS
 ):
+    topic = str(topic or "").strip()
+    if not topic:
+        raise ValueError("Research topic cannot be empty.")
+    if not isinstance(max_results, int) or max_results < 1:
+        raise ValueError("max_results must be a positive integer.")
 
     params = {
 
         "search": topic,
 
-        "per-page": max_results,
+        "per-page": min(max_results, 100),
 
         "sort": "relevance_score:desc"
     }
 
+    mailto = os.environ.get("OPENALEX_MAILTO", "").strip()
+    headers = {
+        "User-Agent": (
+            "RAGAcademicResearchAssistant/1.0"
+            + (f" (mailto:{mailto})" if mailto else "")
+        )
+    }
+    if mailto:
+        params["mailto"] = mailto
+
     response = requests.get(
         OPENALEX_URL,
         params=params,
-        timeout=20
+        timeout=20,
+        headers=headers,
     )
 
     response.raise_for_status()
@@ -410,6 +355,8 @@ def search_academic_papers(
 
         papers.append({
 
+            "openalex_id": work.get("id", ""),
+
             "title": title,
 
             "authors": ", ".join(
@@ -425,6 +372,14 @@ def search_academic_papers(
             "open_access": is_open_access,
 
             "pdf_url": pdf_url,
+
+            "abstract": reconstruct_abstract(
+                work.get("abstract_inverted_index")
+            ),
+
+            "discovery_status": "metadata_discovered",
+            "download_status": "not_downloaded_by_discovery",
+            "processing_status": "not_processed_by_discovery",
 
             "relevance_score":
                 relevance_score,
@@ -490,6 +445,124 @@ def rank_papers(
     ]
 
 
+def search_crossref_papers(topic, max_results=SEARCH_RESULTS):
+    """Search Crossref works and return the shared scholarly metadata shape."""
+    topic = str(topic or "").strip()
+    if not topic:
+        raise ValueError("Research topic cannot be empty.")
+    if not isinstance(max_results, int) or max_results < 1:
+        raise ValueError("max_results must be a positive integer.")
+
+    mailto = os.environ.get("OPENALEX_MAILTO", "").strip()
+    response = requests.get(
+        "https://api.crossref.org/works",
+        params={"query": topic, "rows": min(max_results, 100), **({"mailto": mailto} if mailto else {})},
+        timeout=20,
+        headers={"User-Agent": "RAGAcademicResearchAssistant/1.0"},
+    )
+    response.raise_for_status()
+    payload = response.json().get("message", {})
+    papers = []
+
+    for work in payload.get("items", []):
+        titles = work.get("title") or []
+        title = titles[0].strip() if titles and isinstance(titles[0], str) else ""
+        if not title:
+            continue
+        authors = []
+        for author in work.get("author", []):
+            name = " ".join(str(author.get(key, "")).strip() for key in ("given", "family")).strip()
+            if name:
+                authors.append(name)
+        date_parts = (
+            work.get("published-print", {}).get("date-parts")
+            or work.get("published-online", {}).get("date-parts")
+            or work.get("created", {}).get("date-parts")
+            or []
+        )
+        year = date_parts[0][0] if date_parts and date_parts[0] else None
+        doi = str(work.get("DOI") or "").strip()
+        abstract = re.sub(r"<[^>]+>", " ", html.unescape(str(work.get("abstract") or "")))
+        abstract = re.sub(r"\s+", " ", abstract).strip()
+        links = work.get("link") or []
+        pdf_url = next(
+            (link.get("URL") for link in links if "pdf" in str(link.get("content-type", "")).lower()),
+            None,
+        )
+        url = work.get("URL") or (f"https://doi.org/{doi}" if doi else "")
+        score = calculate_relevance_score(title, topic)
+        papers.append({
+            "openalex_id": "",
+            "title": title,
+            "authors": ", ".join(authors),
+            "year": year,
+            "doi": f"https://doi.org/{doi}" if doi else "",
+            "url": url,
+            "open_access": None,
+            "open_access_status": "not_verified_by_crossref_search",
+            "pdf_url": pdf_url,
+            "abstract": abstract,
+            "discovery_status": "metadata_discovered",
+            "download_status": "not_downloaded_by_discovery",
+            "processing_status": "not_processed_by_discovery",
+            "relevance_score": score,
+            "relevance_category": relevance_category(score),
+            "source_database": "Crossref",
+        })
+    return papers
+
+
+def lookup_crossref_doi(doi):
+    """Resolve a DOI through Crossref and return the indexed bibliographic fields."""
+    doi = re.sub(r"^https?://(dx\.)?doi\.org/", "", str(doi or "").strip(), flags=re.I)
+    if not doi:
+        raise ValueError("A DOI is required for Crossref verification.")
+    response = requests.get(
+        f"https://api.crossref.org/works/{requests.utils.quote(doi, safe='')}",
+        timeout=15,
+        headers={"User-Agent": "RAGAcademicResearchAssistant/1.0"},
+    )
+    response.raise_for_status()
+    work = response.json().get("message", {})
+    titles = work.get("title") or []
+    date_parts = (
+        work.get("published-print", {}).get("date-parts")
+        or work.get("published-online", {}).get("date-parts")
+        or work.get("created", {}).get("date-parts")
+        or []
+    )
+    return {
+        "doi": str(work.get("DOI") or ""),
+        "title": titles[0] if titles else "",
+        "authors": [
+            " ".join(str(author.get(key, "")).strip() for key in ("given", "family")).strip()
+            for author in work.get("author", [])
+        ],
+        "year": date_parts[0][0] if date_parts and date_parts[0] else None,
+        "source": "Crossref",
+    }
+
+
+def search_across_sources(topic, max_results=SEARCH_RESULTS):
+    """Search OpenAlex and Crossref independently, preserving partial results."""
+    errors = []
+    found = []
+    for label, searcher in (
+        ("OpenAlex", search_academic_papers),
+        ("Crossref", search_crossref_papers),
+    ):
+        try:
+            records = searcher(topic, max_results=max_results)
+            for record in records:
+                record.setdefault("source_database", label)
+            found.extend(records)
+        except requests.RequestException as error:
+            errors.append(f"{label}: {error}")
+    if not found and errors:
+        raise requests.RequestException("; ".join(errors))
+    return rank_papers(found, final_results=max_results), errors
+
+
 # ============================================================
 # SAVE METADATA
 # ============================================================
@@ -498,10 +571,7 @@ def save_paper_metadata(
     papers
 ):
 
-    os.makedirs(
-        "dataset/processed",
-        exist_ok=True
-    )
+    os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
 
     metadata_records = []
 
@@ -535,6 +605,21 @@ def save_paper_metadata(
 
             "pdf_url":
                 paper["pdf_url"],
+
+            "openalex_id":
+                paper.get("openalex_id", ""),
+
+            "abstract":
+                paper.get("abstract", ""),
+
+            "discovery_status":
+                paper.get("discovery_status", "metadata_discovered"),
+
+            "download_status":
+                paper.get("download_status", "not_downloaded_by_discovery"),
+
+            "processing_status":
+                paper.get("processing_status", "not_processed_by_discovery"),
 
             "relevance_score":
                 paper[

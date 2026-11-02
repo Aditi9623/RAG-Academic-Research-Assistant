@@ -1462,6 +1462,9 @@ def test_evidence_answer(
     return clean_evidence
 
 
+test_evidence_answer.__test__ = False
+
+
 # ============================================================
 # MAIN
 # ============================================================

@@ -1,0 +1,4 @@
+﻿question,relevant_paper_ids,retrieved_paper_ids,precision_at_k,recall_at_k,mrr,retrieval_latency_seconds,results_found
+What methods are used in retrieval-augmented generation?,,"P005, P003, P009, P001, P002",0.0,,0.0,6.9,6
+What evaluation metrics are used to evaluate RAG systems?,,"P003, P009, P005, P001, P002",0.0,,0.0,49.21,9
+What are the limitations of retrieval-augmented generation?,,"P003, P009, P005, P007, P008",0.0,,0.0,5.477,7

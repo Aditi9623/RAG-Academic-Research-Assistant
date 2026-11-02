@@ -1,23 +1,26 @@
 import os
 import pandas as pd
 
-from pdf_processor import extract_text_from_pdf
-from text_cleaner import clean_text
-from chunker import create_chunks
+if __package__:
+    from .chunker import create_chunks
+    from .pdf_processor import extract_text_from_pdf
+    from .text_cleaner import clean_text
+else:
+    from chunker import create_chunks
+    from pdf_processor import extract_text_from_pdf
+    from text_cleaner import clean_text
 
 
 # ==================================================
 # PATHS
 # ==================================================
 
-PAPERS_FOLDER = "dataset/papers"
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PAPERS_FOLDER = os.path.join(BASE_DIR, "dataset", "papers")
 
-OUTPUT_PATH = (
-    "dataset/processed/chunks.csv"
-)
-
-METADATA_PATH = (
-    "dataset/processed/papers_metadata.csv"
+OUTPUT_PATH = os.path.join(BASE_DIR, "dataset", "processed", "chunks.csv")
+METADATA_PATH = os.path.join(
+    BASE_DIR, "dataset", "processed", "papers_metadata.csv"
 )
 
 
@@ -27,6 +30,29 @@ METADATA_PATH = (
 
 CHUNK_SIZE = 500
 OVERLAP = 100
+
+
+def get_associated_papers(metadata_df, papers_folder):
+    associated = []
+
+    for _, row in metadata_df.iterrows():
+        metadata = row.to_dict()
+        file_name = str(metadata.get("pdf_file", "") or "").strip()
+        status = str(metadata.get("download_status", "") or "").strip().lower()
+
+        if status != "downloaded" or not file_name:
+            continue
+
+        if os.path.basename(file_name) != file_name:
+            continue
+
+        pdf_path = os.path.join(papers_folder, file_name)
+        if not os.path.isfile(pdf_path):
+            continue
+
+        associated.append((file_name, metadata))
+
+    return associated
 
 
 # ==================================================
@@ -48,21 +74,8 @@ def process_all_papers():
             METADATA_PATH
         )
 
-        metadata_lookup = {}
-
-        for _, row in metadata_df.iterrows():
-
-            paper_number = int(
-                row["paper_number"]
-            )
-
-            metadata_lookup[
-                paper_number
-            ] = row.to_dict()
-
     else:
-
-        metadata_lookup = {}
+        metadata_df = pd.DataFrame()
 
         print(
             "Warning: papers_metadata.csv "
@@ -74,87 +87,38 @@ def process_all_papers():
     # Find PDFs
     # ------------------------------------------------
 
-    pdf_files = [
-        file_name
-        for file_name in os.listdir(
-            PAPERS_FOLDER
-        )
-        if file_name.lower().endswith(
-            ".pdf"
-        )
-    ]
-
-    pdf_files.sort()
+    paper_sources = get_associated_papers(
+        metadata_df,
+        PAPERS_FOLDER,
+    )
 
 
-    if not pdf_files:
+    if not paper_sources:
 
         print(
-            "No PDF files found in:",
+            "No downloaded PDFs with explicit metadata associations found in:",
             PAPERS_FOLDER
         )
 
         return
 
 
-    print(
-        f"Found {len(pdf_files)} PDF files."
-    )
+    print(f"Found {len(paper_sources)} associated PDF files.")
 
 
     # ==================================================
     # PROCESS EACH PDF
     # ==================================================
 
-    for file_name in pdf_files:
+    for file_name, metadata in paper_sources:
 
         pdf_path = os.path.join(
             PAPERS_FOLDER,
             file_name
         )
 
-
-        # ------------------------------------------------
-        # Determine paper number
-        # ------------------------------------------------
-
-        try:
-
-            paper_number = int(
-                file_name
-                .replace(
-                    "paper_",
-                    ""
-                )
-                .replace(
-                    ".pdf",
-                    ""
-                )
-            )
-
-        except ValueError:
-
-            print(
-                f"Skipping invalid filename: "
-                f"{file_name}"
-            )
-
-            continue
-
-
-        paper_id = (
-            f"P{paper_number:03d}"
-        )
-
-
-        # ------------------------------------------------
-        # Metadata
-        # ------------------------------------------------
-
-        metadata = metadata_lookup.get(
-            paper_number,
-            {}
-        )
+        paper_number = int(metadata["paper_number"])
+        paper_id = f"P{paper_number:03d}"
 
 
         title = metadata.get(
@@ -364,7 +328,7 @@ def process_all_papers():
 
     print(
         "Total PDF papers:",
-        len(pdf_files)
+        len(paper_sources)
     )
 
     print(
@@ -372,58 +336,15 @@ def process_all_papers():
         len(df)
     )
 
-    print(
-        "Processed dataset saved to:"
-    )
-
-    print(
-        OUTPUT_PATH
-    )
-
-
-    # ==================================================
-    # SHOW FIRST 3 CHUNKS
-    # ==================================================
-
-    print(
-        "\n--- First 3 Chunks ---"
-    )
-
 
     for _, row in df.head(3).iterrows():
-
-        print(
-            "\nChunk ID:",
-            row["chunk_id"]
-        )
-
-        print(
-            "Paper ID:",
-            row["paper_id"]
-        )
-
-        print(
-            "Title:",
-            row["title"]
-        )
-
-        print(
-            "Year:",
-            row["year"]
-        )
-
-        print(
-            "Page:",
-            row["page_number"]
-        )
-
-        print(
-            "Text:"
-        )
-
-        print(
-            row["text"][:500]
-        )
+        print("\nChunk ID:", row["chunk_id"])
+        print("Paper ID:", row["paper_id"])
+        print("Title:", row["title"])
+        print("Year:", row["year"])
+        print("Page:", row["page_number"])
+        print("Text:")
+        print(row["text"][:500])
 
 
 # ==================================================

@@ -7,26 +7,44 @@ import pandas as pd
 # PATHS
 # ==================================================
 
-PAPERS_FOLDER = "dataset/papers"
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PAPERS_FOLDER = os.path.join(BASE_DIR, "dataset", "papers")
 
-METADATA_PATH = (
-    "dataset/processed/papers_metadata.csv"
+METADATA_PATH = os.path.join(
+    BASE_DIR, "dataset", "processed", "papers_metadata.csv"
 )
-
-os.makedirs(
-    PAPERS_FOLDER,
-    exist_ok=True
-)
-
-os.makedirs(
-    "dataset/processed",
-    exist_ok=True
-)
-
 
 # ==================================================
 # DOWNLOAD PDF
 # ==================================================
+
+def download_pdf_bytes(pdf_url, timeout=30, max_bytes=40 * 1024 * 1024):
+    """Download one PDF into memory; never writes into an existing corpus."""
+    if not pdf_url:
+        raise ValueError("No PDF URL was provided.")
+    response = requests.get(
+        pdf_url,
+        timeout=timeout,
+        stream=True,
+        headers={"User-Agent": "RAGAcademicResearchAssistant/1.0"},
+    )
+    try:
+        response.raise_for_status()
+        declared_size = response.headers.get("Content-Length")
+        if declared_size and int(declared_size) > max_bytes:
+            raise ValueError("PDF exceeds the 40 MB per-paper download limit.")
+        content = bytearray()
+        for block in response.iter_content(chunk_size=64 * 1024):
+            if not block:
+                continue
+            content.extend(block)
+            if len(content) > max_bytes:
+                raise ValueError("PDF exceeds the 40 MB per-paper download limit.")
+    finally:
+        response.close()
+    if not content.startswith(b"%PDF"):
+        raise ValueError("The returned content is not a PDF.")
+    return bytes(content)
 
 def download_paper_pdf(
     pdf_url,
@@ -75,6 +93,8 @@ def download_paper_pdf(
             )
 
             return None
+
+        os.makedirs(PAPERS_FOLDER, exist_ok=True)
 
         file_name = (
             f"paper_{paper_number:03d}.pdf"
@@ -353,6 +373,7 @@ def collect_papers():
     # SAVE UPDATED METADATA
     # ==================================================
 
+    os.makedirs(os.path.dirname(METADATA_PATH), exist_ok=True)
     metadata_df.to_csv(
         METADATA_PATH,
         index=False,
