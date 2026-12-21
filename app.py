@@ -465,6 +465,8 @@ with discovery_tab:
                     st.session_state["openalex_error"] = ""
                     st.session_state["discovery_last_topic"] = topic.strip()
                     st.session_state.pop("disc_sent_notice", None)
+                    st.session_state["disc_selected_keys"] = set()
+                    st.session_state["disc_editor_ver"] = st.session_state.get("disc_editor_ver", 0) + 1
             except (requests.RequestException, ValueError) as error:
                 st.session_state["openalex_results"] = []
                 st.session_state["openalex_error"] = str(error)
@@ -519,11 +521,111 @@ with discovery_tab:
             f"{sum(bool(r['pdf_url']) for r in _rows)} with PDF URL)."
         )
 
+        _selected_disc = []
         if _rows:
+            import hashlib as _hl
+
+            def _paper_key(_paper):
+                return (
+                    str(_paper.get("doi") or "").strip().lower()
+                    or str(_paper.get("url") or "").strip().lower()
+                    or str(_paper.get("title") or "").strip().lower()
+                )
+
+            _valid_keys = {_paper_key(_p) for _p in _filtered_disc}
+            _saved_sel = set(st.session_state.get("disc_selected_keys", set())) & _valid_keys
+            st.session_state["disc_selected_keys"] = _saved_sel
+
+            _ed_ver = st.session_state.get("disc_editor_ver", 0)
+            _sig = _hl.md5("|".join(_paper_key(_p) for _p in _filtered_disc).encode("utf-8")).hexdigest()[:8]
+
+            def _set_disc_sel(keys_to_set):
+                st.session_state["disc_selected_keys"] = set(keys_to_set)
+                st.session_state["disc_editor_ver"] = st.session_state.get("disc_editor_ver", 0) + 1
+
+            _sq1, _sq2, _sq3, _sq4 = st.columns(4)
+            _sq1.button(
+                "Select all shown",
+                key="disc_sel_all",
+                width="stretch",
+                on_click=_set_disc_sel,
+                args=([_paper_key(_p) for _p in _filtered_disc],),
+            )
+            _sq2.button(
+                "Only with abstract",
+                key="disc_sel_abs",
+                width="stretch",
+                on_click=_set_disc_sel,
+                args=([_paper_key(_p) for _p in _filtered_disc if clean_discovery_abstract(_p.get("abstract"))],),
+            )
+            _sq3.button(
+                "Only High priority",
+                key="disc_sel_high",
+                width="stretch",
+                on_click=_set_disc_sel,
+                args=([_paper_key(_p) for _p in _filtered_disc if (_p.get("priority_tier") or "") == "High"],),
+            )
+            _sq4.button(
+                "Clear ticks",
+                key="disc_sel_clear",
+                width="stretch",
+                on_click=_set_disc_sel,
+                args=([],),
+            )
+
+            with st.expander("Select papers & literature table preview (High -> Low priority)", expanded=True):
+                _ed_input = [
+                    {
+                        "Select": _paper_key(_p) in _saved_sel,
+                        "#": r["index"],
+                        "Priority": f"{r['priority_tier']} ({r['priority_score']}/22)",
+                        "Title": r["title"],
+                        "Authors": r["authors"],
+                        "Year": r["year"],
+                        "Source": r["source"],
+                        "Type": r["record_type"],
+                        "Abstract": r["abstract_status"],
+                        "Reported Excerpt": r["excerpt"],
+                        "DOI": r["doi"] or "Not provided",
+                        "PDF URL": r["pdf_url"] or "No",
+                    }
+                    for r, _p in zip(_rows, _filtered_disc)
+                ]
+                _edited = st.data_editor(
+                    _ed_input,
+                    key=f"disc_editor_{_ed_ver}_{_sig}",
+                    hide_index=True,
+                    width="stretch",
+                    disabled=[
+                        "#", "Priority", "Title", "Authors", "Year", "Source",
+                        "Type", "Abstract", "Reported Excerpt", "DOI", "PDF URL",
+                    ],
+                    column_config={
+                        "Select": st.column_config.CheckboxColumn(
+                            "Select",
+                            help="Tick only the papers you want to export or send next",
+                        ),
+                    },
+                )
+                _picked_idx = {int(_er["#"]) - 1 for _er in _edited if _er.get("Select")}
+                _selected_disc = [_p for _i, _p in enumerate(_filtered_disc) if _i in _picked_idx]
+                st.session_state["disc_selected_keys"] = {_paper_key(_p) for _p in _selected_disc}
+
+            _export_disc = _selected_disc if _selected_disc else _filtered_disc
+            if _selected_disc:
+                st.info(
+                    f"Selected {len(_selected_disc)} of {len(_filtered_disc)} papers. "
+                    f"Downloads and the Send button below will use only these {len(_selected_disc)} selected papers."
+                )
+            else:
+                st.caption(
+                    "Tick checkboxes in the Select column above (2, 8, 18, etc.) to send or download only specific papers."
+                )
+
             _d1, _d2, _d3 = st.columns(3)
             _d1.download_button(
                 "Download Table (CSV)",
-                data=build_discovery_csv_bytes(_filtered_disc),
+                data=build_discovery_csv_bytes(_export_disc),
                 file_name=f"literature_table_{_slug}.csv",
                 mime="text/csv",
                 width="stretch",
@@ -531,7 +633,7 @@ with discovery_tab:
             )
             _d2.download_button(
                 "Download Table (Markdown)",
-                data=build_discovery_markdown(_active_topic, _filtered_disc).encode("utf-8"),
+                data=build_discovery_markdown(_active_topic, _export_disc).encode("utf-8"),
                 file_name=f"literature_table_{_slug}.md",
                 mime="text/markdown",
                 width="stretch",
@@ -539,14 +641,14 @@ with discovery_tab:
             )
             _d3.download_button(
                 "Download Combined PDF",
-                data=discovery_literature_pdf(_active_topic, _filtered_disc),
+                data=discovery_literature_pdf(_active_topic, _export_disc),
                 file_name=f"literature_discovery_{_slug}.pdf",
                 mime="application/pdf",
                 width="stretch",
                 key="disc_dl_pdf",
             )
 
-            def _send_disc_to_workbench(sent_papers, sent_topic):
+            def _send_disc_to_workbench(sent_papers, sent_topic, was_handpicked):
                 for _k in (
                     "workbench_analysis", "workbench_availability", "workbench_claim_result",
                     "workbench_crossref_checks", "workbench_citations", "workbench_question",
@@ -555,44 +657,34 @@ with discovery_tab:
                 st.session_state["workbench_results"] = list(sent_papers)
                 st.session_state["workbench_topic"] = sent_topic
                 st.session_state["workbench_selected"] = []
+                st.session_state["wb_preselect_sent"] = bool(was_handpicked)
                 st.session_state["workbench_search_errors"] = []
-                st.session_state["disc_sent_notice"] = (
-                    f"Sent {len(sent_papers)} papers (sorted High -> Low priority) to Multi-paper research. "
-                    "Open the Multi-paper research tab to select 10-15 papers and extract Problem, Objectives, Methodology & Gaps."
-                )
+                if was_handpicked:
+                    st.session_state["disc_sent_notice"] = (
+                        f"Sent ONLY your {len(sent_papers)} selected papers to Multi-paper research (pre-selected there). "
+                        "Open the Multi-paper research tab and click 'Retrieve and analyze selected papers'."
+                    )
+                else:
+                    st.session_state["disc_sent_notice"] = (
+                        f"Sent all {len(sent_papers)} candidate papers to Multi-paper research. "
+                        "Open the Multi-paper research tab to choose specific papers (up to 30)."
+                    )
 
+            _send_label = (
+                f"Send {len(_selected_disc)} selected papers to Multi-paper research ->"
+                if _selected_disc
+                else f"Send all {len(_filtered_disc)} papers to Multi-paper research ->"
+            )
             st.button(
-                "Send these papers to Multi-paper research ->",
+                _send_label,
                 key="send_disc_to_wb",
                 type="primary",
                 width="stretch",
                 on_click=_send_disc_to_workbench,
-                args=(list(_filtered_disc), _active_topic),
+                args=(list(_export_disc), _active_topic, bool(_selected_disc)),
             )
             if st.session_state.get("disc_sent_notice"):
                 st.success(st.session_state["disc_sent_notice"])
-
-            with st.expander("Literature table preview (High -> Low priority)", expanded=True):
-                st.dataframe(
-                    [
-                        {
-                            "#": r["index"],
-                            "Priority": f"{r['priority_tier']} ({r['priority_score']}/22)",
-                            "Title": r["title"],
-                            "Authors": r["authors"],
-                            "Year": r["year"],
-                            "Source": r["source"],
-                            "Type": r["record_type"],
-                            "Abstract": r["abstract_status"],
-                            "Reported Excerpt": r["excerpt"],
-                            "DOI": r["doi"] or "Not provided",
-                            "PDF URL": r["pdf_url"] or "No",
-                        }
-                        for r in _rows
-                    ],
-                    width="stretch",
-                    hide_index=True,
-                )
         else:
             st.info("No records match the current filters.")
 
@@ -846,6 +938,7 @@ with workbench_tab:
         ):
             st.session_state.pop(key, None)
         st.session_state["workbench_selected"] = []
+        st.session_state.pop("wb_preselect_sent", None)
         st.session_state.pop("workbench_question", None)
         if not research_topic.strip():
             st.warning("Enter a research topic.")
@@ -907,7 +1000,9 @@ with workbench_tab:
                 hide_index=True,
             )
 
-        if "workbench_selected" not in st.session_state:
+        if st.session_state.pop("wb_preselect_sent", False):
+            st.session_state["workbench_selected"] = list(labels)
+        elif "workbench_selected" not in st.session_state:
             st.session_state["workbench_selected"] = []
         else:
             st.session_state["workbench_selected"] = [
@@ -917,7 +1012,7 @@ with workbench_tab:
         def _set_wb_sel(vals):
             st.session_state["workbench_selected"] = list(vals)
 
-        _qb1, _qb2, _qb3 = st.columns(3)
+        _qb1, _qb2, _qb3, _qb4 = st.columns(4)
         _qb1.button(
             "Select top 10 (with abstract)",
             key="wb_sel_top10",
@@ -926,13 +1021,20 @@ with workbench_tab:
             args=(_abs_labels[:10],),
         )
         _qb2.button(
-            "Select top 15 (with abstract)",
-            key="wb_sel_top15",
+            "Select top 18 (with abstract)",
+            key="wb_sel_top18",
             width="stretch",
             on_click=_set_wb_sel,
-            args=(_abs_labels[:15],),
+            args=(_abs_labels[:18],),
         )
         _qb3.button(
+            "Select all shown",
+            key="wb_sel_all",
+            width="stretch",
+            on_click=_set_wb_sel,
+            args=(list(labels),),
+        )
+        _qb4.button(
             "Clear selection",
             key="wb_sel_clear",
             width="stretch",
@@ -941,13 +1043,13 @@ with workbench_tab:
         )
 
         selected_labels = st.multiselect(
-            "Select papers to analyze (10-15 recommended, up to 15; nothing auto-selected)",
+            "Select papers to analyze (up to 30; nothing auto-selected from search)",
             options=list(labels),
             key="workbench_selected",
         )
-        if len(selected_labels) > 15:
-            st.warning("Select at most 15 papers per analysis run.")
-            selected_labels = selected_labels[:15]
+        if len(selected_labels) > 30:
+            st.warning("Select at most 30 papers per analysis run.")
+            selected_labels = selected_labels[:30]
 
         analysis_mode = st.radio(
             "Analysis mode",
@@ -960,14 +1062,17 @@ with workbench_tab:
         )
         analysis_question = st.text_input(
             "Research question for evidence retrieval",
-            value=f"What do these papers report about {research_topic.strip()}?",
+            value=f"What do these papers report about {research_topic.strip() or st.session_state.get('discovery_last_topic') or 'these selected papers'}?",
             key="workbench_question",
         )
         if st.button("Retrieve and analyze selected papers", key="workbench_analyze", type="primary"):
+            _eff_topic = (
+                research_topic.strip()
+                or str(st.session_state.get("discovery_last_topic") or "").strip()
+                or "selected literature"
+            )
             if not selected_labels:
                 st.warning("Select at least one paper.")
-            elif not research_topic.strip():
-                st.warning("Enter a research topic.")
             else:
                 from src.academic_search import extract_fast_abstract_analysis
                 from src.paper_drafter import build_research_paper_draft
@@ -985,7 +1090,7 @@ with workbench_tab:
                         with st.status("Extracting Problem, Objectives, Methodology & Gaps...", expanded=True) as _wb_status:
                             st.write(f"Step 1/3: Screening {len(selected_papers)} selected records and cleaning indexed abstracts...")
                             fast_res = extract_fast_abstract_analysis(
-                                selected_papers, topic=research_topic.strip(), question=analysis_question.strip()
+                                selected_papers, topic=_eff_topic, question=analysis_question.strip()
                             )
                             corpus = {
                                 "papers": fast_res["papers"],
@@ -1002,14 +1107,14 @@ with workbench_tab:
                             )
                             st.write("Step 3/3: Assembling synthesized gaps, draft outline, and export files...")
                             draft = build_research_paper_draft(
-                                research_topic, fast_res["comparison"], fast_res["gaps"], fast_res["papers"]
+                                _eff_topic, fast_res["comparison"], fast_res["gaps"], fast_res["papers"]
                             )
                             _wb_status.update(
                                 label=f"Done! Analyzed {fast_res['indexed_count']} of {len(selected_papers)} selected papers (fast abstract mode).",
                                 state="complete",
                             )
                         st.session_state["workbench_analysis"] = {
-                            "topic": research_topic,
+                            "topic": _eff_topic,
                             "question": analysis_question,
                             "mode": "fast_abstract",
                             "fast_analysis": fast_res,
@@ -1106,12 +1211,12 @@ with workbench_tab:
                             comparison = compare_papers(corpus["papers"], corpus["chunks"])
                             gaps = identify_research_gaps(corpus["chunks"])
                             draft = build_research_paper_draft(
-                                research_topic, comparison, gaps, corpus["papers"]
+                                _eff_topic, comparison, gaps, corpus["papers"]
                             )
                             metadata_checks = verify_paper_metadata(corpus["papers"])
                             _wb_status.update(label="Deep full-text analysis complete.", state="complete")
                         st.session_state["workbench_analysis"] = {
-                            "topic": research_topic,
+                            "topic": _eff_topic,
                             "question": analysis_question,
                             "mode": "deep_pdf",
                             "answer": generated_answer,
