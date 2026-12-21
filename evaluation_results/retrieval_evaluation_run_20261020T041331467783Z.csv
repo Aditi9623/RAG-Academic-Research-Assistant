@@ -1,4 +1,0 @@
-﻿question,relevant_paper_ids,retrieved_paper_ids,precision_at_k,recall_at_k,mrr,retrieval_latency_seconds,results_found,judged_retrieved_ids,precision_definition
-What is Retrieval-Augmented Generation?,P003,"P003, P009, P008, P005, P001",1.0,1.0,1.0,3.216,6,P003,precision among manually judged results in top-k
-What research gaps and future research directions are identified in Retrieval-Augmented Generation literature?,P003,"P003, P009, P005, P010, P008",1.0,1.0,1.0,5.879,7,P003,precision among manually judged results in top-k
-What are the challenges and future research opportunities of combining RAG with long-context language models?,P003,"P006, P003, P009, P007, P001",1.0,1.0,0.5,5.676,8,P003,precision among manually judged results in top-k
