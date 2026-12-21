@@ -10,7 +10,7 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 
 MODEL_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
 
-MAX_NEW_TOKENS = 350
+MAX_NEW_TOKENS = 256
 MAX_EVIDENCE_ITEMS = 8
 MAX_CHARS_PER_EVIDENCE = 1200
 
@@ -44,6 +44,34 @@ def question_type(question):
         "unexplored", "underexplored",
     ]):
         return "RESEARCH_GAP"
+
+    # Broad uploaded-paper analysis must take priority over a single
+    # aspect such as limitations when several aspects are requested.
+    analysis_facets = [
+        r"research problem|problem statement",
+        r"objectives?|aims?",
+        r"methodolog(?:y|ies)|methods?",
+        r"datasets?|data sets?",
+        r"evaluation metrics?|performance metrics?",
+        r"key findings?|findings?|results?",
+        r"limitations?|challenges?",
+        r"future work|future directions?",
+    ]
+    facet_count = sum(bool(re.search(pattern, q)) for pattern in analysis_facets)
+    broad_analysis_request = any(term in q for term in [
+        "analyze the uploaded",
+        "analyse the uploaded",
+        "analyze this paper",
+        "analyse this paper",
+        "summarize the research paper",
+        "summarise the research paper",
+        "analyze the research paper",
+        "analyse the research paper",
+    ])
+    if facet_count >= 4 and (
+        broad_analysis_request or "page-number citations" in q
+    ):
+        return "PAPER_ANALYSIS"
 
     if any(term in q for term in [
         "limitation", "limitations",
@@ -87,14 +115,6 @@ def question_type(question):
     ]):
         return "TECHNIQUE"
 
-    if (
-        q.startswith("how ")
-        or "how does" in q
-        or "how can" in q
-        or "how is" in q
-        or "how do" in q
-    ):
-        return "HOW"
 
     if (
         q.startswith("define ")
@@ -109,6 +129,15 @@ def question_type(question):
         )
     ):
         return "DEFINITION"
+
+    if (
+        q.startswith("how ")
+        or "how does" in q
+        or "how can" in q
+        or "how is" in q
+        or "how do" in q
+    ):
+        return "HOW"
 
     return "GENERAL"
 
@@ -231,12 +260,32 @@ def generate_definition_answer(evidence):
 
         text = clean_text(item.get("text", ""))
 
-        try:
-            score = float(item.get("score", 0))
-        except (TypeError, ValueError):
-            continue
-
-        if not text or score < 3:
+        if "score" in item:
+            try:
+                score = float(item.get("score", 0))
+            except (TypeError, ValueError):
+                continue
+            if not text or score < 3:
+                continue
+        elif "rerank_score" in item or "retrieval_score" in item:
+            if not text:
+                continue
+            has_def = bool(re.search(
+                r"\b(?:is defined as|defined as|refers to|consists of|comprises|"
+                r"combines|integrates|incorporates|augments|retrieves|enables|"
+                r"is (?:a|an|the) (?:\w+\s+){0,3}(?:method|approach|technique|"
+                r"framework|system|process|model|architecture|paradigm))\b",
+                text, re.IGNORECASE,
+            ))
+            try:
+                r_score = float(item.get("rerank_score", item.get("retrieval_score", 0)))
+            except (TypeError, ValueError):
+                continue
+            min_thr = 0.0 if "rerank_score" in item else 0.20
+            if not has_def or r_score < min_thr:
+                continue
+            score = r_score
+        else:
             continue
 
         normalized_text = " ".join(text.lower().split())
@@ -260,10 +309,10 @@ def generate_definition_answer(evidence):
     supported.sort(key=lambda item: item[0], reverse=True)
     selected = supported[:3]
 
-    return " ".join(
-        f"{text} {source_label}"
-        for _, text, source_label in selected
-    )
+    lines = [f"{text} {source_label}" for _, text, source_label in selected]
+    if len(lines) == 1:
+        return lines[0]
+    return "\n".join(f"- {line}" for line in lines)
 
 EXPLICIT_RESEARCH_GAP_PATTERN = re.compile(
     r"\b(?:research gaps?|gap in (?:the )?(?:literature|research)|"
@@ -462,8 +511,13 @@ def generate_research_gap_answer(evidence):
             continue
         categories = classify_research_gap_evidence(text)
         summaries = summarize_research_gap_evidence(text)
-        if not categories or not summaries:
+        if not categories:
             continue
+        if not summaries:
+            for cat in ("gap", "challenge", "direction"):
+                if cat in categories:
+                    summaries = [(cat, f'"{text}"')]
+                    break
         citation = prepare_evidence([item])
         if not citation:
             continue
@@ -624,6 +678,16 @@ def instructions_for_type(qtype):
             "Use numbered steps when supported by the evidence."
         ),
 
+        "PAPER_ANALYSIS": (
+            "Analyze the paper across the aspects requested in the question, "
+            "including the research problem, objectives, methodology, datasets, "
+            "evaluation metrics, findings, limitations, and future work. "
+            "Cover only aspects supported by the supplied evidence. Keep each "
+            "claim tied to its exact source label and page. Clearly state when "
+            "an aspect is not available in the retrieved evidence. Do not infer "
+            "missing details or invent results."
+        ),
+
         "LIMITATION": (
             "Identify limitations, challenges, drawbacks, "
             "constraints, or failure cases explicitly supported "
@@ -649,7 +713,7 @@ def instructions_for_type(qtype):
             "Discuss the relationship between RAG and long-context language "
             "models using only the retrieved passages that address long "
             "contexts. Do not substitute generic claims about language-model "
-            "limitations. If the evidence is insufficient, say so."
+            "limitations. If the selected evidence is insufficient, say so."
         ),
 
         "COMPARISON": (
@@ -699,11 +763,12 @@ def generate_with_model(question, evidence_text, qtype):
         "the selected academic evidence provided by the user. Use no facts "
         "from model memory or outside knowledge. Do not invent facts, authors, "
         "paper titles, datasets, citations, research findings, "
-        "or numerical results. If the evidence is insufficient, "
-        "say so clearly. Write in clear, formal academic English. "
-        "Cite factual claims using only the source labels attached to the "
-        "specific evidence supporting each claim. Never create a citation "
-        "or associate a claim with a source that does not support it."
+        "or numerical results. If the selected evidence is insufficient, "
+        "say so clearly. Return at most three concise bullet points. Each "
+        "bullet must copy one complete sentence verbatim from a supplied "
+        "passage, followed by that passage's exact source label. Do not "
+        "paraphrase, combine passages, or add transitions. Never create a "
+        "citation or associate a claim with a source that does not support it."
     )
 
     user_message = f"""
@@ -720,14 +785,12 @@ RETRIEVED ACADEMIC EVIDENCE:
 {evidence_text}
 
 RESPONSE REQUIREMENTS:
-1. Answer the research question directly.
-2. Each factual claim must be entailed by one or more supplied evidence passages.
-3. Use no outside knowledge, including familiar metrics, methods, or citations.
-4. Cite each claim with the exact source label of supporting evidence.
-5. If evidence does not answer part or all of the question, explicitly state
-   that the selected evidence is insufficient; do not fill gaps from memory.
-6. Do not invent references, statistics, methods, metrics, or findings.
-7. Avoid repeating the same point and keep the answer focused.
+1. Return at most three bullet points.
+2. Copy each bullet's sentence exactly from one evidence passage; do not paraphrase.
+3. Append that passage's exact [Source: ...] label to the same bullet.
+4. Use no outside knowledge, references, statistics, or claims.
+5. If no passage directly answers the question, state that the selected evidence
+   is insufficient instead of adding a claim.
 
 Write the final answer:
 """
@@ -773,7 +836,7 @@ Write the final answer:
         skip_special_tokens=True,
     )
 
-    return clean_text(answer)
+    return "\n".join(clean_text(line) for line in str(answer or "").splitlines() if line.strip())
 
 
 def explain_limitation(text):
@@ -1014,6 +1077,18 @@ def generate_answer(question, evidence):
             )
         )
 
+    if not answer or not answer.strip():
+        return (
+            "Evidence fallback (Qwen returned an empty answer):\n"
+            + generate_evidence_summary(
+                "The selected evidence supports the following statements",
+                evidence,
+            )
+        )
+
+    print("\n--- QWEN GENERATED ANSWER (DEBUG) ---")
+    print(answer)
+    print("--- END QWEN GENERATED ANSWER ---")
     if not is_generated_answer_grounded(answer, evidence):
         return (
             "Evidence fallback (Qwen output not verified against the "
@@ -1022,12 +1097,6 @@ def generate_answer(question, evidence):
             "The selected evidence supports the following statements",
             evidence,
             )
-        )
-
-    if not answer:
-        return (
-            "The language model did not produce a usable answer. "
-            "Please try again."
         )
 
     return answer
@@ -1059,3 +1128,8 @@ if __name__ == "__main__":
         print(f"Type: {question_type(question)}")
 
     print("\nClassification test completed.")
+
+
+
+
+

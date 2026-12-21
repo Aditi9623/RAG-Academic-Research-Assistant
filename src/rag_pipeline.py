@@ -5,7 +5,6 @@ from difflib import SequenceMatcher
 
 import faiss
 import pandas as pd
-from sentence_transformers import SentenceTransformer, CrossEncoder
 
 # Works both with `python src/rag_pipeline.py` and
 # `python -m src.rag_pipeline` from the project root.
@@ -66,7 +65,18 @@ def get_column(df, possible_names):
 # ============================================================
 # LOAD DATA AND MODELS
 # ============================================================
-def load_resources():
+def _load_models():
+    """Load embedding and reranking models only when a query needs them."""
+    from sentence_transformers import CrossEncoder, SentenceTransformer
+
+    print(f"Loading embedding model: {EMBEDDING_MODEL}")
+    embedder = SentenceTransformer(EMBEDDING_MODEL)
+    print(f"Loading reranker: {RERANKER_MODEL}")
+    cross_encoder = CrossEncoder(RERANKER_MODEL)
+    return embedder, cross_encoder
+
+
+def load_resources(load_models=True):
     if not os.path.isfile(CHUNKS_PATH):
         raise FileNotFoundError(f"Chunks CSV not found: {CHUNKS_PATH}")
     if not os.path.isfile(FAISS_PATH):
@@ -92,10 +102,10 @@ def load_resources():
             "row order and size."
         )
 
-    print(f"Loading embedding model: {EMBEDDING_MODEL}")
-    embedder = SentenceTransformer(EMBEDDING_MODEL)
-    print(f"Loading reranker: {RERANKER_MODEL}")
-    cross_encoder = CrossEncoder(RERANKER_MODEL)
+    if load_models:
+        embedder, cross_encoder = _load_models()
+    else:
+        embedder = cross_encoder = None
 
     cols = {
         "text": text_col,
@@ -159,10 +169,24 @@ def load_resources():
     return df, index_obj, embedder, cross_encoder, cols
 
 
-# Load once at import so the existing CLI workflow stays simple.
-chunks_df, index, embedding_model, reranker, COLS = load_resources()
+# Keep local corpus/index data available for existing helpers and tests, but
+# do not download or initialize model weights merely by importing this module.
+chunks_df, index, _, _, COLS = load_resources(load_models=False)
+embedding_model = None
+reranker = None
 TEXT_COL = COLS["text"]
 ASSOCIATED_SOURCES = COLS.get("associated_sources", {})
+_RESOURCES_LOADED = False
+
+
+def ensure_resources_loaded():
+    """Load the embedding and reranking models on the first query."""
+    global embedding_model, reranker, _RESOURCES_LOADED
+
+    if _RESOURCES_LOADED:
+        return
+    embedding_model, reranker = _load_models()
+    _RESOURCES_LOADED = True
 
 
 def field(item, key, default="Unknown"):
@@ -603,6 +627,19 @@ def lexical_relevance(text, terms):
     )
 
 
+
+_SENT_ABBREV_RE = re.compile(
+    r"\b(?:et al|e\.g|i\.e|cf|vs|fig|figs|eq|sec|no|vol|pp|dr|prof|mr|ms|jr|sr|approx|resp)\.",
+    re.IGNORECASE,
+)
+
+
+def _split_preserving_abbrevs(text):
+    marker = "\ue000"
+    protected = _SENT_ABBREV_RE.sub(lambda m: m.group(0)[:-1] + marker, text)
+    return [p.replace(marker, ".") for p in re.split(r"(?<=[.!?])\s+", protected)]
+
+
 def definition_score(text, question):
     lower = normalize_text(text)
     if not question_matches_subject(text, question, "DEFINITION"):
@@ -612,7 +649,7 @@ def definition_score(text, question):
         return max(
             (
                 rag_definition_score(sentence)
-                for sentence in re.split(r"(?<=[.!?])\s+", safe_text(text))
+                for sentence in _split_preserving_abbrevs(safe_text(text))
             ),
             default=0,
         )
@@ -662,6 +699,7 @@ def is_unhelpful_chunk(text):
 
 
 def retrieve_candidates(question, top_k=INITIAL_TOP_K):
+    ensure_resources_loaded()
     print(f"Retrieving up to {top_k} candidates...")
     query_embedding = embedding_model.encode(
         [question], convert_to_numpy=True, normalize_embeddings=True
@@ -685,8 +723,9 @@ def retrieve_candidates(question, top_k=INITIAL_TOP_K):
         if normalize_text(row.get("title", "")) != normalize_text(source.get("title", "")):
             return
 
-        row_doi = safe_text(row.get("doi", ""))
-        source_doi = safe_text(source.get("doi", ""))
+        norm_doi = lambda d: re.sub(r"^https?://(?:dx\.)?doi\.org/", "", safe_text(d).casefold()).rstrip("/")
+        row_doi = norm_doi(row.get("doi", ""))
+        source_doi = norm_doi(source.get("doi", ""))
         if row_doi and source_doi and row_doi != source_doi:
             return
         text = safe_text(row.get(TEXT_COL, ""))
@@ -711,12 +750,17 @@ def retrieve_candidates(question, top_k=INITIAL_TOP_K):
         question_lower,
     ))
     if qtype in {"RESEARCH_GAP", "EVALUATION", "LONG_CONTEXT"} or topic_specific_limitation:
+        extras = []
         for idx, row in chunks_df.iterrows():
             if idx in seen_indices:
                 continue
             item = row.to_dict()
-            if candidate_evidence_score(item, question) > 0:
-                add_candidate(idx, search_k + idx, 0.0)
+            ev_score = candidate_evidence_score(item, question)
+            if ev_score > 0:
+                extras.append((ev_score, idx))
+        extras.sort(key=lambda pair: pair[0], reverse=True)
+        for _, idx in extras[:25]:
+            add_candidate(idx, search_k + idx, 0.0)
 
     print(f"Retrieved {len(candidates)} usable candidates.")
     return candidates
@@ -728,6 +772,7 @@ def retrieve_candidates(question, top_k=INITIAL_TOP_K):
 def rerank_candidates(question, candidates):
     if not candidates:
         return []
+    ensure_resources_loaded()
 
     qtype = question_type(question)
     terms = query_terms(question, qtype)
@@ -787,13 +832,40 @@ def select_evidence(candidates, question, final_k=FINAL_TOP_K):
             for text in chunks_df[TEXT_COL]
         ) <= max(5, int(len(chunks_df) * 0.05))
     }
-    selected, seen_text, paper_counts = [], set(), {}
+    selected, seen_text, seen_chunk_ids, paper_counts = [], set(), set(), {}
 
     if qtype == "DEFINITION":
         intent_candidates = [
             item for item in candidates
             if definition_score(item.get(TEXT_COL, ""), question) >= 3
         ]
+    elif qtype == "COMPARISON":
+        comparison_pairs = [
+            ("sparse", "dense"),
+        ]
+        question_lower = normalize_text(question)
+        required_pair = next(
+            (
+                pair for pair in comparison_pairs
+                if all(term in question_lower for term in pair)
+            ),
+            None,
+        )
+
+        if required_pair:
+            intent_candidates = [
+                candidate for candidate in candidates
+                if all(
+                    re.search(
+                        rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])",
+                        normalize_text(safe_text(candidate.get(TEXT_COL, ""))),
+                    )
+                    for term in required_pair
+                )
+            ]
+        else:
+            intent_candidates = candidates
+
     elif qtype in {
         "LIMITATION", "RESEARCH_GAP", "EVALUATION", "LONG_CONTEXT"
     }:
@@ -817,11 +889,20 @@ def select_evidence(candidates, question, final_k=FINAL_TOP_K):
         intent_candidates = candidates
 
     for candidate in intent_candidates:
+        if (
+            qtype == "GENERAL"
+            and candidate.get("_final_score", 0) < 0
+        ):
+            continue
+
         text = safe_text(candidate.get(TEXT_COL, ""))
         if is_unhelpful_chunk(text):
             continue
         normalized = normalize_text(text)
+        chunk_id = safe_text(candidate.get("chunk_id", ""))
         if normalized in seen_text:
+            continue
+        if chunk_id and chunk_id in seen_chunk_ids:
             continue
         paper_id = get_paper_id(candidate)
         if qtype not in {
@@ -853,8 +934,12 @@ def select_evidence(candidates, question, final_k=FINAL_TOP_K):
         ):
             continue
 
+        if paper_counts.get(paper_id, 0) >= 3:
+            continue
         selected.append(dict(candidate))
         seen_text.add(normalized)
+        if chunk_id:
+            seen_chunk_ids.add(chunk_id)
         paper_counts[paper_id] = paper_counts.get(paper_id, 0) + 1
         if len(selected) >= final_k:
             break
@@ -870,7 +955,7 @@ def clean_sentence(sentence):
     sentence = re.sub(r"\s+", " ", safe_text(sentence))
     sentence = re.sub(r"\d*https?://\S+", "", sentence)
     sentence = re.sub(r'\beval/core concepts rag triad/?', '', sentence, flags=re.IGNORECASE)
-    sentence = sentence.replace("ï¿½", "—")
+    sentence = sentence.replace("ï¿½", "—").replace("�", "")
     sentence = re.sub(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", "", sentence)
     sentence = re.sub(r"(\w)-\s+(\w)", r"\1\2", sentence)
     sentence = re.sub(r"\s+([,.;:!?])", r"\1", sentence)
@@ -967,7 +1052,7 @@ def candidate_evidence_score(candidate, question):
     qtype = question_type(question)
     text = safe_text(candidate.get(TEXT_COL, ""))
     scores = []
-    for raw_sentence in re.split(r"(?<=[.!?])\s+", text):
+    for raw_sentence in _split_preserving_abbrevs(text):
         sentence = clean_sentence(raw_sentence)
         if is_unhelpful_sentence(sentence):
             continue
@@ -989,7 +1074,7 @@ def extract_clean_evidence(selected, question):
         if is_unhelpful_chunk(text):
             continue
 
-        sentences = re.split(r"(?<=[.!?])\s+", text)
+        sentences = _split_preserving_abbrevs(text)
 
         for sentence_index, raw in enumerate(sentences):
             sentence = clean_sentence(raw)
@@ -1001,6 +1086,19 @@ def extract_clean_evidence(selected, question):
 
             if not normalized:
                 continue
+
+            if qtype == "COMPARISON":
+                question_lower = normalize_text(question)
+                if all(term in question_lower for term in ("sparse", "dense")):
+                    sentence_lower = normalize_text(sentence)
+                    if not all(
+                        re.search(
+                            rf"(?<![a-z0-9]){term}(?![a-z0-9])",
+                            sentence_lower,
+                        )
+                        for term in ("sparse", "dense")
+                    ):
+                        continue
 
             score = sentence_intent_score(sentence, qtype, question)
             if (
@@ -1034,8 +1132,8 @@ def extract_clean_evidence(selected, question):
             if any(
                 normalized == prior
                 or (
-                min(len(normalized), len(prior)) >= 120
-                and SequenceMatcher(None, normalized, prior).ratio() >= 0.98
+                min(len(normalized), len(prior)) >= 80
+                and SequenceMatcher(None, normalized, prior).ratio() >= 0.90
                 )
                 for prior in prior_texts
             ):

@@ -1,4 +1,4 @@
-import io
+﻿import io
 import os
 import re
 import sys
@@ -148,39 +148,24 @@ class RagDefinitionTests(unittest.TestCase):
         self.assertIn("Limitations source", answer)
         self.assertIn("P007", answer)
 
-    def test_actual_chunk_metadata_matches_csv_row_but_not_pdf_identity(self):
+    def test_corrected_source_mapping_excludes_mismatched_pdf_content(self):
         metadata = pd.read_csv("dataset/processed/papers_metadata.csv")
-        rows_by_id = {}
-
-        for paper_id, chunk_id in (("P001", "P001_P1_C1"), ("P002", "P002_P1_C1")):
-            matches = pipeline.chunks_df[pipeline.chunks_df["chunk_id"] == chunk_id]
-            self.assertEqual(len(matches), 1)
-            row = matches.iloc[0]
-            rows_by_id[paper_id] = row
-            paper_number = int(paper_id[1:])
+        for paper_number in (1, 2):
             metadata_row = metadata[metadata["paper_number"] == paper_number].iloc[0]
-
-            self.assertEqual(row["paper_id"], paper_id)
-            self.assertEqual(row["file_name"], f"paper_{paper_number:03d}.pdf")
-            self.assertEqual(row["title"], metadata_row["title"])
-            self.assertEqual(row["doi"], metadata_row["doi"])
-            self.assertEqual(row["page_number"], 1)
-
-            pdf_path = os.path.join("dataset", "papers", row["file_name"])
-            with fitz.open(pdf_path) as document:
-                first_page = document[0].get_text("text")
-
-            self.assertTrue(row["text"].startswith("A RAG-Based Institutional Assistant"))
-            self.assertTrue(first_page.startswith("A RAG-Based Institutional Assistant"))
-            self.assertNotIn(str(row["title"]).casefold(), first_page.casefold())
-
-            self.assertEqual(metadata_row["download_status"], "No PDF URL")
+            self.assertEqual(metadata_row["download_status"], "Local PDF mismatched catalog record; quarantined. No verified PDF mapped.")
             self.assertTrue(pd.isna(metadata_row["pdf_file"]) or not str(metadata_row["pdf_file"]).strip())
+            self.assertFalse((pipeline.chunks_df["paper_id"] == f"P{paper_number:03d}").any())
 
-        self.assertEqual(
-            rows_by_id["P001"]["text"][:1500],
-            rows_by_id["P002"]["text"][:1500],
-        )
+        arxiv = metadata[metadata["paper_number"] == 16].iloc[0]
+        rows = pipeline.chunks_df[pipeline.chunks_df["paper_id"] == "P016"]
+        self.assertEqual(arxiv["title"], "A RAG-Based Institutional Assistant")
+        self.assertEqual(arxiv["doi"], "https://doi.org/10.48550/arXiv.2501.13880")
+        self.assertEqual(arxiv["pdf_file"], "paper_016.pdf")
+        self.assertEqual(len(rows), 17)
+        self.assertTrue((rows["file_name"] == "paper_016.pdf").all())
+        with fitz.open(os.path.join("dataset", "papers", "paper_016.pdf")) as document:
+            first_page = document[0].get_text("text")
+        self.assertTrue(first_page.startswith(arxiv["title"]))
 
     def test_downloaded_corpus_metadata_matches_its_pdf_and_chunk(self):
         metadata = pd.read_csv("dataset/processed/papers_metadata.csv")
@@ -216,8 +201,8 @@ class RagDefinitionTests(unittest.TestCase):
         self.assertIn(normalized_chunk[:100], normalized_page)
 
         associated = pipeline.ASSOCIATED_SOURCES
-        self.assertEqual(len(associated), 9)
-        self.assertIn("paper_003.pdf", associated)
+        self.assertEqual(len(associated), 10)
+        self.assertNotIn("paper_009.pdf", associated)
         for filename, info in associated.items():
             paper_id = f"P{int(info['paper_number']):03d}"
             matching_chunks = pipeline.chunks_df[
@@ -345,6 +330,43 @@ class RagDefinitionTests(unittest.TestCase):
 
         self.assertEqual(output.getvalue().count("Page: 15"), 2)
         self.assertNotIn("Page: Unknown", output.getvalue())
+
+    def test_comparison_question_requires_both_sparse_and_dense_evidence(self):
+        question = (
+            "What is the difference between sparse retrieval and dense retrieval "
+            "in Retrieval-Augmented Generation (RAG)?"
+        )
+        self.assertEqual(llm_generator.question_type(question), "COMPARISON")
+
+        generic_chunk = {
+            pipeline.TEXT_COL: (
+                "Retrieval-augmented generation retrieves relevant information "
+                "from external sources and uses the retrieved context to support "
+                "generation by a language model."
+            ),
+            "chunk_id": "TEST_P1_C1",
+            "paper_id": "P999",
+        }
+        comparison_chunk = {
+            pipeline.TEXT_COL: (
+                "Sparse retrieval matches lexical terms using an inverted index, "
+                "whereas dense retrieval encodes queries and documents as vectors "
+                "to identify semantic similarity."
+            ),
+            "chunk_id": "TEST_P1_C2",
+            "paper_id": "P999",
+        }
+
+        selected = pipeline.select_evidence(
+            [generic_chunk, comparison_chunk],
+            question,
+        )
+
+        self.assertEqual(
+            [item["chunk_id"] for item in selected],
+            ["TEST_P1_C2"],
+            repr(selected),
+        )
 
     def test_evaluation_question_selects_actual_evaluation_evidence(self):
         question = "What methods and metrics are used to evaluate RAG systems?"
@@ -584,6 +606,8 @@ class RagDefinitionTests(unittest.TestCase):
         self.assertIn("no facts from model memory", tokenizer.prompt)
         self.assertIn("selected evidence is insufficient", tokenizer.prompt)
         self.assertIn("Use no outside knowledge", tokenizer.prompt)
+        self.assertIn("copy one complete sentence verbatim", tokenizer.prompt)
+        self.assertIn("exact source label", tokenizer.prompt)
         self.assertIn(evidence_text, tokenizer.prompt)
 
     def test_ungrounded_qwen_output_falls_back_to_cited_selected_evidence(self):
@@ -655,6 +679,55 @@ class RagDefinitionTests(unittest.TestCase):
         self.assertIn("P003", answer)
         self.assertIn("Page: 3", answer)
         self.assertTrue(llm_generator.is_generated_answer_grounded(answer, evidence))
+
+    def test_empty_qwen_output_returns_labeled_evidence_fallback(self):
+        evidence = [{
+            "text": "The study evaluates retrieval quality with human judgments.",
+            "title": "Evaluation paper",
+            "paper_id": "P003",
+            "page": "4",
+            "chunk_id": "P003_P4_C1",
+        }]
+        with patch.object(
+            llm_generator,
+            "generate_with_model",
+            return_value="",
+        ) as generator:
+            answer = llm_generator.generate_answer(
+                "Summarize the evidence about retrieval quality.", evidence
+            )
+
+        generator.assert_called_once()
+        self.assertIn("Evidence fallback (Qwen returned an empty answer)", answer)
+        self.assertIn("P003", answer)
+        self.assertTrue(llm_generator.is_generated_answer_grounded(answer, evidence))
+
+    def test_comparison_evidence_rejects_irrelevant_sentences(self):
+        question = (
+            "What is the difference between sparse retrieval and dense retrieval "
+            "in Retrieval-Augmented Generation (RAG)?"
+        )
+        selected = [{
+            "text": (
+                "While PRCA add a pluggable reward-driven contextual adapter "
+                "to enhance performance on specific tasks. "
+                "Sparse retrieval matches lexical terms using an inverted index, "
+                "whereas dense retrieval encodes queries and documents as vectors "
+                "to identify semantic similarity."
+            ),
+            "paper_id": "P003",
+            "title": "Retrieval-Augmented Generation Survey",
+            "page": 9,
+            "chunk_id": "P003_P9_C2",
+        }]
+
+        result = pipeline.extract_clean_evidence(selected, question)
+        result_text = [item["text"] for item in result]
+
+        self.assertEqual(len(result_text), 1, repr(result_text))
+        self.assertIn("Sparse retrieval", result_text[0])
+        self.assertIn("dense retrieval", result_text[0])
+        self.assertNotIn("PRCA", result_text[0])
 
     def test_near_duplicate_sentences_are_removed_but_other_sources_are_kept(self):
         sentence = (
@@ -938,3 +1011,5 @@ class RagDefinitionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+

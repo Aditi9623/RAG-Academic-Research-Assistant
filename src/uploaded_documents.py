@@ -114,6 +114,48 @@ def draft_with_template(topic, evidence, headings):
     from .research_workflow import _sentences
 
     base = build_paper_draft(topic, evidence)
+
+    def compact_section(items, max_items=3, max_chars=320):
+        compacted = []
+        seen = set()
+
+        for item in items or []:
+            raw = str(item).strip()
+            citation_match = re.search(r"(\[Source:.*\])\s*$", raw)
+
+            if citation_match:
+                citation = citation_match.group(1)
+                body = raw[:citation_match.start()].strip()
+            else:
+                citation = ""
+                body = raw
+
+            body = re.sub(r"^(?:[-*>]\s*)+", "", body).strip()
+            body = body.strip('"').strip()
+            sentences = _sentences(body)
+            excerpt = sentences[0].strip() if sentences else body
+
+            if len(excerpt) > max_chars:
+                excerpt = excerpt[:max_chars - 3].rsplit(" ", 1)[0] + "..."
+
+            if not excerpt:
+                continue
+
+            signature = excerpt.casefold()
+            if signature in seen:
+                continue
+            seen.add(signature)
+
+            if citation:
+                compacted.append(f'- "{excerpt}" {citation}')
+            else:
+                compacted.append(f'- "{excerpt}"')
+
+            if len(compacted) >= max_items:
+                break
+
+        return compacted
+
     ordered = []
     aliases = (
         (("introduction", "background", "objective", "problem statement"), "Introduction"),
@@ -147,6 +189,7 @@ def draft_with_template(topic, evidence, headings):
                         break
                     if content:
                         break
+        content = compact_section(content, max_items=3, max_chars=320)
         ordered.append((heading, content))
     if not ordered:
         ordered = list(base["sections"].items())

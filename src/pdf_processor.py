@@ -6,7 +6,6 @@ def extract_text_from_pdf(pdf_path):
     Extract text from every page of an academic research paper.
     Page numbers are preserved for future citation support.
     """
-
     document = fitz.open(pdf_path)
 
     try:
@@ -50,3 +49,5 @@ def _extract_pages(document):
         })
 
     return pages
+
+

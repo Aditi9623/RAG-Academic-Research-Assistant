@@ -1,47 +1,56 @@
-# RAG-Based Academic Research Assistant
+# RAG Academic Research Assistant
 
-Streamlit research workbench for local-corpus Q&A, scholarly discovery, multi-paper comparison, evidence checks, research-gap screening, and evidence-first drafting.
+A Streamlit research workbench for scholarly discovery, evidence-grounded question answering, paper comparison, research-gap screening, and evidence-based drafting.
 
-## Run
+## Features
 
-From the project root in PowerShell:
+- Search scholarly records from OpenAlex and Crossref and combine duplicate records.
+- Display paper metadata and indexed abstracts; retrieve accessible PDFs when a source provides a usable link.
+- Extract PDF text, label abstract-only evidence, and report unavailable or mismatched sources rather than attributing unsupported content.
+- Chunk source text, generate embeddings, retrieve passages with FAISS, and rerank candidates with a Cross-Encoder.
+- Generate answers with the configured local Qwen model when available, with a cited extractive fallback if generation fails.
+- Compare selected papers using cited source passages, identify candidate gaps and future directions for researcher review, and draft a structured outline/report.
+- Review uploaded papers in memory and export Markdown, PDF, and CSV reports.
+- Run BM25, FAISS semantic retrieval, and FAISS plus Cross-Encoder baselines against the same manually verified evaluation cases.
 
-```powershell
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
-.\venv\Scripts\python.exe -m streamlit run app.py
-```
+## Technology stack
 
-The existing `venv` expects Python 3.12. If creating a fresh environment, use Python 3.12, install the requirements, then run the same Streamlit command with that environment's Python. SentenceTransformer, CrossEncoder, and Qwen model weights are downloaded from Hugging Face when first needed; allow several GB of free disk/cache space and additional time. The first model load may be slow, especially on CPU.
+Python 3.12, Streamlit, OpenAlex API, Crossref API, PyMuPDF, NumPy, Sentence Transformers, FAISS, PyTorch, Transformers, and pytest.
 
-## Workflows
+## Installation
 
-- **Research Q&A:** asks questions against the existing processed corpus and shows retrieved passages with paper/page metadata.
-- **Scholarly discovery / Multi-paper research:** searches OpenAlex and Crossref, lets you select records, attempts accessible PDF retrieval in memory, and labels abstract-only or unavailable content. No papers are silently added to the local dataset.
-- **Uploaded PDFs:** upload one or more PDFs, assign a Research Paper, Conference Template, Dissertation Template, Project-report Template, Guidelines, or Reference Document role, then ask a question, compare papers, identify gaps, or choose a conference-paper, dissertation, project-report, literature-review, or structured-draft output. Template/reference files are excluded from research evidence. Uploads are processed in memory and are not persisted. Each PDF is limited to 40 MB.
-- **Single and multi-paper reports:** one readable paper is labeled as a structured single-paper analysis; multiple readable papers are compared. PDF reports use landscape per-paper pages with evidence locations and clickable DOI/source links where supplied.
-- **Reset controls:** Clear Question clears the Q&A input; New Search, New Outline, and New Research reset their corresponding task state. New Uploaded-PDF Task retains the selected files; Clear Upload Selection explicitly removes the session's current upload selection.
-- **Exports:** comparison/single-paper analysis PDF and optional CSV, plus evidence-based draft PDF and Markdown.
-
-## External services and configuration
-
-- OpenAlex and Crossref discovery use their public APIs and do not require an API key. `OPENALEX_MAILTO` is optional for OpenAlex contact identification.
-- PDF download availability depends on returned open-access links and provider restrictions. Abstracts are explicitly marked as abstracts.
-- The app does not require an LLM API key; it uses the configured local Qwen model. Model-download access may be required the first time.
-- OCR is not configured. PDFs with no extractable text are reported as unreadable/scanned; they are not treated as analyzed.
-
-## Evaluation
-
-Run the tests with:
+Use Python 3.12 (tested with Python 3.12.10). From the repository root in PowerShell:
 
 ```powershell
-$env:HF_HUB_OFFLINE = '1'
-.\venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install --upgrade pip
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-`python evaluate_rag.py` writes a new timestamped run under `evaluation_results/` and refuses to overwrite an existing run. The included relevance labels are sparse known positives; unjudged retrievals are not negatives, so scores must not be generalized to scholarly search quality. Run-level app coverage and lexical citation checks do not establish semantic entailment.
+If the Python launcher is unavailable, create `.venv` with the installed Python 3.12 executable, then use `.venv\Scripts\python.exe` for the remaining commands. Do not commit `.venv`, credentials, or downloaded model weights.
 
-## Interpretation limits
+## Run the app
 
-Comparison and gap extraction use transparent phrase/keyword rules and require researcher review. Gap-oriented questions use query expansion and prioritize passages with explicit gap/limitation signals, but retrieval still needs scholarly judgment. DOI checks compare available metadata records but do not prove that a PDF is the version of record. Citation resolution and text overlap are not semantic claim verification. Template headings are extracted heuristically; visual PDF layout, exact page styling, and complex table structures are not reproduced. Unsupported draft sections are left empty rather than fabricated.
+```powershell
+.venv\Scripts\python.exe -m streamlit run app.py
+```
 
-Keep original and verified datasets separate. Uploaded papers and newly discovered papers remain session-only unless a separate, explicit import workflow is implemented.
+Open the local URL shown by Streamlit. In **Multi-paper research**, enter a topic, search, select records, and run analysis. The report distinguishes indexed-abstract evidence from extractable full-text evidence. OpenAlex/Crossref searches use their public APIs. `OPENALEX_MAILTO` is optional. Model weights are fetched from Hugging Face on first use, so model initialization may require network access, several gigabytes of storage, and additional time.
+
+## Run tests
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q
+```
+
+## Evaluation status
+
+Updated **2026-12-20**: active corpus rebuilt and verified at **10 papers / 616 chunks** (`dataset/processed/source_mapping_audit.csv`). Latest automated suite (`reports/final_pytest_2026-12-20.txt`): `See reports/final_pytest_2026-12-20.txt`. Exploratory 4-system ablation (`evaluation_results/four_system_ablation_v2_20261219T063104991043Z.csv`) ran on `V001-V003` (single judged positive `P003` per query; conventional P@5 and nDCG@5 remain unavailable pending human review of `24` rows in `evaluation_results/manual_judgment_pool_v2.csv`). Live 10-query check (`reports/e2e_10query_check_2026-12-19.md`): Qwen-routed queries attempted: 4 | Accepted by exact-source guard: 0 | Extractive fallback used: 4.
+
+Legacy standalone scripts (`src/reranker.py`, `src/retrieval.py`, `src/evidence_selector.py`, `src/embedding_generator.py`, `src/faiss_index.py`) retain cwd-relative paths and import-time loading; use `app.py`, `src/rag_pipeline.py`, and `evaluation/run_ablation_v2.py` as the supported entry points. Note: `.venv` may print a pip warning for unused `pymupdf4llm 2.1` / `pymupdf_layout 2.1` conflicting with pinned `pymupdf 1.28.2`.
+
+## Limitations
+
+PDF access depends on source permissions and availability. Scanned documents are not OCR-processed. Paper comparison and gap detection use phrase/keyword rules and require researcher review. Citation resolution and lexical support checks do not verify semantic entailment. DOI metadata checks are available in the app but do not prove that a downloaded PDF is the version of record. Unsupported report sections are left unreported rather than fabricated.
+
+Uploaded and newly discovered papers are processed in memory; they are not silently added to the project corpus. Keep original and verified datasets separate when preparing research results.

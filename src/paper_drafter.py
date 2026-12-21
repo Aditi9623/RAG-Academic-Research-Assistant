@@ -285,6 +285,7 @@ def build_research_paper_draft(topic, comparison, gaps, papers):
         "4. Datasets and evaluation": [],
         "5. Findings and limitations": [],
         "6. Explicit research gaps": [],
+        "6b. Author-stated future directions": [],
         "7. Potential research opportunities (inferred; review required)": [],
         "8. Conclusion": [],
     }
@@ -323,11 +324,20 @@ def build_research_paper_draft(topic, comparison, gaps, papers):
         if quote and citation:
             sections["6. Explicit research gaps"].append(f'> "{quote}" {citation}')
 
+    for item in gaps.get("future_directions", []):
+        quote = _clean(item.get("quote", ""))
+        citation = _clean(item.get("citation", ""))
+        if quote and citation:
+            sections["6b. Author-stated future directions"].append(f'> "{quote}" {citation}')
+
     for item in gaps.get("inferred_opportunities", []):
         theme = _clean(item.get("theme", "Recurring topic"))
         sources = item.get("sources", [])
+        def _fmt_p(val):
+            s = _clean(val)
+            return f"p. {s}" if s.isdigit() else (s or "Unknown")
         source_labels = " ".join(
-            f"[{_clean(source.get('paper_id'))}, p. {_clean(source.get('page'))}]"
+            f"[{_clean(source.get('paper_id'))}, {_fmt_p(source.get('page'))}]"
             for source in sources
         )
         sections["7. Potential research opportunities (inferred; review required)"].append(

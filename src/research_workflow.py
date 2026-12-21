@@ -1,8 +1,8 @@
 """Evidence-first analysis helpers for papers selected from scholarly search."""
 
 import re
-from difflib import SequenceMatcher
 
+import faiss
 import numpy as np
 
 from .chunker import create_chunks
@@ -26,6 +26,16 @@ EXPLICIT_GAP = re.compile(
     r"lack of (?:a )?(?:(?:standardized|comprehensive|systematic) )*(?:benchmark|evaluation|evidence|framework|metric)|"
     r"remains un(?:clear|explored|solved)|has not been (?:studied|investigated|addressed)|"
     r"few studies|little research|future research (?:is )?needed)\b",
+    re.IGNORECASE,
+)
+AUTHOR_FUTURE_DIRECTION = re.compile(
+    r"\b(?:future (?:work|research|directions?|trends?|studies)|"
+    r"further research|future investigations?|"
+    r"should be explored|merits further investigation|"
+    r"warrants? further (?:study|research|investigation)|"
+    r"remain(?:s)? to be investigated|"
+    r"needs? further (?:study|research|evaluation)|"
+    r"an area for future (?:work|research|investigation))\b",
     re.IGNORECASE,
 )
 
@@ -78,8 +88,10 @@ def _title_match(title, page_text):
     if len(title_terms) < 3 or not page_terms:
         return "uncertain"
     overlap = len(title_terms & page_terms) / len(title_terms)
-    ratio = SequenceMatcher(None, " ".join(sorted(title_terms)), " ".join(sorted(page_terms))).ratio()
-    return "consistent" if overlap >= 0.72 or ratio >= 0.45 else "title_mismatch_review"
+    # Compare term overlap only. SequenceMatcher against an entire first page
+    # can report a misleadingly high ratio because the page is much longer
+    # than the title and may contain unrelated boilerplate or body text.
+    return "consistent" if overlap >= 0.72 else "title_mismatch_review"
 
 
 def build_research_corpus(papers, downloader=None):
@@ -100,7 +112,15 @@ def build_research_corpus(papers, downloader=None):
                 pdf = downloader(item["pdf_url"])
                 pages = extract_text_from_pdf_bytes(pdf)
                 if pages and any(clean_text(page["text"]) for page in pages):
-                    content_type = "full_text_pdf"
+                    pdf_check = _title_match(title, pages[0]["text"])
+                    if pdf_check == "title_mismatch_review":
+                        pdf_error = (
+                            "Downloaded PDF title does not match the scholarly record; "
+                            "full-text evidence was excluded pending source verification."
+                        )
+                        pages = []
+                    else:
+                        content_type = "full_text_pdf"
                 else:
                     pages = []
                     pdf_error = "The PDF contained no extractable text; OCR is not configured."
@@ -135,18 +155,35 @@ def build_research_corpus(papers, downloader=None):
                     content_type, check,
                 ))
         item["content_status"] = content_type
-        item["metadata_check"] = check
+        item["metadata_check"] = (
+            "title_mismatch_review" if "title does not match" in pdf_error else check
+        )
         item["content_error"] = pdf_error
         processed.append(item)
     return {"papers": processed, "chunks": chunks, "errors": errors}
 
 
 def retrieve_selected_evidence(question, chunks, embedder, reranker=None, top_k=8):
-    """Retrieve selected-paper passages; expand research-gap queries explicitly."""
+    """Retrieve selected-paper passages with an in-memory FAISS cosine index."""
     if not question.strip() or not chunks:
         return []
     texts = [item["text"] for item in chunks]
     vectors = np.asarray(embedder.encode(texts, convert_to_numpy=True), dtype=np.float32)
+    if vectors.ndim != 2 or vectors.shape[0] != len(chunks) or vectors.shape[1] == 0:
+        raise ValueError(
+            f"Chunk embeddings must have shape (number of chunks, dimension); got {vectors.shape}."
+        )
+    if not np.isfinite(vectors).all():
+        raise ValueError("Chunk embeddings contain non-finite values.")
+    vector_norms = np.linalg.norm(vectors, axis=1)
+    valid_vectors = vector_norms > 0
+    if not valid_vectors.any():
+        return []
+    normalized_vectors = vectors[valid_vectors].copy()
+    faiss.normalize_L2(normalized_vectors)
+    valid_indexes = np.flatnonzero(valid_vectors)
+    vector_index = faiss.IndexFlatIP(normalized_vectors.shape[1])
+    vector_index.add(normalized_vectors)
     gap_query = bool(re.search(
         r"\b(?:research gaps?|gaps?|limitations?|challenges?|future (?:work|research|direction)|"
         r"open problem|unresolved|"
@@ -161,11 +198,31 @@ def retrieve_selected_evidence(question, chunks, embedder, reranker=None, top_k=
             "limitations unresolved challenges and research opportunities"
         )
     queries = np.asarray(embedder.encode(query_texts, convert_to_numpy=True), dtype=np.float32)
-    vector_norms = np.linalg.norm(vectors, axis=1)
-    query_norms = np.maximum(np.linalg.norm(queries, axis=1), 1e-12)
-    similarities = (vectors @ queries.T) / np.maximum(vector_norms[:, None] * query_norms[None, :], 1e-12)
-    scores = similarities.max(axis=1)
-    candidate_set = set(np.argsort(scores)[::-1][:min(30, len(chunks))].tolist())
+    if queries.ndim != 2 or queries.shape[1] != normalized_vectors.shape[1]:
+        raise ValueError(
+            f"Query embedding dimension {queries.shape} does not match chunk dimension "
+            f"{normalized_vectors.shape[1]}."
+        )
+    if not np.isfinite(queries).all():
+        raise ValueError("Query embeddings contain non-finite values.")
+    normalized_queries = queries.copy()
+    query_norms = np.linalg.norm(normalized_queries, axis=1)
+    valid_queries = query_norms > 0
+    if not valid_queries.any():
+        return []
+    normalized_queries = normalized_queries[valid_queries]
+    faiss.normalize_L2(normalized_queries)
+    search_k = min(30, int(vector_index.ntotal))
+    distances, indexes = vector_index.search(normalized_queries, search_k)
+    scores = np.full(len(chunks), -np.inf, dtype=np.float32)
+    candidate_set = set()
+    for row_indexes, row_scores in zip(indexes, distances):
+        for local_index, score in zip(row_indexes, row_scores):
+            if local_index < 0:
+                continue
+            original_index = int(valid_indexes[int(local_index)])
+            scores[original_index] = max(scores[original_index], float(score))
+            candidate_set.add(original_index)
     if gap_query:
         gap_passage = re.compile(
             r"\b(?:research gap|future (?:work|research|direction)|open problem|"
@@ -244,10 +301,22 @@ def compare_papers(papers, chunks, max_quotes_per_field=2):
 def identify_research_gaps(chunks, min_papers_for_inference=2):
     """Separate explicit author statements from cautious recurring opportunities."""
     explicit = []
+    future_directions = []
     theme_sources = {name: {} for name in OPPORTUNITY_THEMES}
     seen = set()
+    seen_future = set()
     for chunk in chunks:
         for sentence in _sentences(chunk["text"]):
+            if AUTHOR_FUTURE_DIRECTION.search(sentence):
+                key = (chunk["paper_id"], sentence.casefold())
+                if key not in seen_future:
+                    future_directions.append({
+                        "quote": sentence,
+                        "evidence": chunk,
+                        "citation": _citation_label(chunk["paper_id"], chunk["page"]),
+                        "label": "Author-stated future direction phrase detected; verify surrounding context.",
+                    })
+                    seen_future.add(key)
             if EXPLICIT_GAP.search(sentence):
                 key = (chunk["paper_id"], sentence.casefold())
                 if key not in seen:
@@ -268,9 +337,13 @@ def identify_research_gaps(chunks, min_papers_for_inference=2):
                 "theme": theme,
                 "label": "Potential opportunity inferred from recurring challenges; researcher review required",
                 "sources": [sources[key] for key in sorted(sources)],
-                "citation": " ".join(f"[{source['paper_id']}, p. {source['page']}]" for source in sources.values()),
+                "citation": " ".join(_citation_label(sources[k]["paper_id"], sources[k]["page"]) for k in sorted(sources)),
             })
-    return {"explicit_gaps": explicit, "inferred_opportunities": inferred}
+    return {
+        "explicit_gaps": explicit,
+        "future_directions": future_directions,
+        "inferred_opportunities": inferred,
+    }
 
 
 def verify_claim_support(claim, cited_paper_ids, evidence):
@@ -309,6 +382,49 @@ def verify_answer_support(answer, evidence):
             "status": "exact source text and citation matched",
             "reason": "Every checked claim line matches selected source text and a source label.",
         }
+
+    # Extractive Qwen fallbacks intentionally contain complete passages, which
+    # can be longer than prepare_evidence's model prompt limit. Validate those
+    # bullets against the original full passage and its exact source label.
+    if str(answer).lstrip().startswith("Evidence fallback (Qwen"):
+        source_text_by_label = {}
+        for item in evidence:
+            labels = prepare_evidence([item])
+            if labels and isinstance(item, dict):
+                source_label = labels[0].split("\n", 1)[0]
+                source_text_by_label[source_label] = " ".join(
+                    re.findall(r"[a-z0-9]+", clean_text(item.get("text", "")).casefold())
+                )
+
+        fallback_bullets = [
+            line.strip() for line in str(answer).splitlines()
+            if line.strip().startswith("- ")
+        ]
+        if fallback_bullets and source_text_by_label:
+            exact_fallback = True
+            for bullet in fallback_bullets:
+                source_label = next(
+                    (label for label in source_text_by_label if bullet.endswith(label)),
+                    None,
+                )
+                if source_label is None:
+                    exact_fallback = False
+                    break
+                passage = bullet[2:-len(source_label)].strip()
+                normalized_passage = " ".join(
+                    re.findall(r"[a-z0-9]+", passage.casefold())
+                )
+                if (
+                    not normalized_passage
+                    or normalized_passage not in source_text_by_label[source_label]
+                ):
+                    exact_fallback = False
+                    break
+            if exact_fallback:
+                return {
+                    "status": "exact source text and citation matched",
+                    "reason": "Each extractive fallback passage matches the original retrieved text and its source label.",
+                }
 
     allowed_labels = {
         item.split("\n", 1)[0]

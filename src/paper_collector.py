@@ -48,7 +48,9 @@ def download_pdf_bytes(pdf_url, timeout=30, max_bytes=40 * 1024 * 1024):
 
 def download_paper_pdf(
     pdf_url,
-    paper_number
+    paper_number,
+    expected_title="",
+    max_bytes=40 * 1024 * 1024,
 ):
 
     if not pdf_url:
@@ -56,63 +58,21 @@ def download_paper_pdf(
 
     try:
 
-        response = requests.get(
-            pdf_url,
-            timeout=30,
-            headers={
-                "User-Agent":
-                    "Mozilla/5.0 "
-                    "(Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 "
-                    "(KHTML, like Gecko) "
-                    "Chrome/154.0 Safari/537.36"
-            }
-        )
-
-        response.raise_for_status()
-
-        content_type = (
-            response.headers
-            .get(
-                "Content-Type",
-                ""
-            )
-            .lower()
-        )
-
-        is_pdf = (
-            "application/pdf" in content_type
-            or response.content[:4] == b"%PDF"
-        )
-
-        if not is_pdf:
-
-            print(
-                f"Skipped paper {paper_number}: "
-                "response is not a PDF."
-            )
-
-            return None
-
+        pdf_data = download_pdf_bytes(pdf_url, timeout=30, max_bytes=max_bytes)
+        if expected_title:
+            import re, pymupdf
+            with pymupdf.open(stream=pdf_data, filetype="pdf") as doc:
+                p1 = doc[0].get_text("text") if len(doc) else ""
+            tw = set(re.findall(r"[a-z0-9]+", str(expected_title).casefold()))
+            pw = set(re.findall(r"[a-z0-9]+", p1[:5000].casefold()))
+            if len(tw) >= 3 and (len(tw & pw) / len(tw)) < 0.72:
+                print(f"Skipped paper {paper_number}: PDF page-1 title mismatch.")
+                return None
         os.makedirs(PAPERS_FOLDER, exist_ok=True)
-
-        file_name = (
-            f"paper_{paper_number:03d}.pdf"
-        )
-
-        file_path = os.path.join(
-            PAPERS_FOLDER,
-            file_name
-        )
-
-        with open(
-            file_path,
-            "wb"
-        ) as file:
-
-            file.write(
-                response.content
-            )
+        file_name = f"paper_{paper_number:03d}.pdf"
+        file_path = os.path.join(PAPERS_FOLDER, file_name)
+        with open(file_path, "wb") as file:
+            file.write(pdf_data)
 
         print(
             f"Downloaded: {file_name}"
@@ -120,7 +80,7 @@ def download_paper_pdf(
 
         return file_path
 
-    except requests.RequestException as error:
+    except (requests.RequestException, ValueError) as error:
 
         print(
             f"Download failed for paper "
@@ -243,11 +203,19 @@ def collect_papers():
             .astype(str)
         )
 
-    # Make sure paper numbers exist
-    metadata_df["paper_number"] = range(
-        1,
-        len(metadata_df) + 1
-    )
+    if "paper_number" not in metadata_df.columns:
+        metadata_df["paper_number"] = range(1, len(metadata_df) + 1)
+    else:
+        nums = pd.to_numeric(metadata_df["paper_number"], errors="coerce")
+        next_id = int(nums.max()) + 1 if nums.notna().any() else 1
+        fixed = []
+        for val in nums:
+            if pd.notna(val) and int(val) > 0:
+                fixed.append(int(val))
+            else:
+                fixed.append(next_id)
+                next_id += 1
+        metadata_df["paper_number"] = fixed
 
     print(
         "\nTrying papers with available PDFs..."
@@ -261,7 +229,7 @@ def collect_papers():
 
     for index, row in metadata_df.iterrows():
 
-        paper_number = index + 1
+        paper_number = int(row["paper_number"])
 
         title = str(
             row.get(
@@ -326,12 +294,7 @@ def collect_papers():
         # Download
         # --------------------------------------------------
 
-        downloaded_path = (
-            download_paper_pdf(
-                pdf_url,
-                paper_number
-            )
-        )
+        downloaded_path = download_paper_pdf(pdf_url, paper_number, expected_title=title)
 
         # --------------------------------------------------
         # Save status

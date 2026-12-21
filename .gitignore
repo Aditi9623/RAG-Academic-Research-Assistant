@@ -4,15 +4,46 @@ venv/
 
 # Python cache
 __pycache__/
+**/__pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
 
 # VS Code
 .vscode/
 
 # Environment / secrets
 .env
+.env.*
 *.env
+!.env.example
+secrets/
+*.token
+*.pem
+*.key
+.huggingface/
+hf_token
+.hf_token
+huggingface_token
+.streamlit/secrets.toml
+!/.streamlit/secrets.toml.example
+
+# Downloaded model caches and weight files
+.cache/huggingface/
+**/.cache/huggingface/
+hf_cache/
+model_cache/
+models/
+*.safetensors
+pytorch_model*.bin
+tf_model*.h5
+*.gguf
+*.ckpt
+*.pt
+*.pth
+
+# Quarantined source duplicates are kept locally for audit, not runtime
+dataset/papers_quarantined/
 
 # Jupyter
 .ipynb_checkpoints/
@@ -20,7 +51,22 @@ __pycache__/
 # Temporary files
 *.tmp
 *.log
+logs/
+tmp/
+temp/
+
+# Generated evaluation runs (annotation data under evaluation/ stays tracked)
+evaluation_results/*run_*.csv
+evaluation_results/three_system_comparison_*.csv
 
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local backups and intermediate artifacts
+_archive/
+*.bak
+*.backup
+src/*_before_*.py
+dataset/processed/backup_before_*/
+dataset/processed/*_without_P009.*

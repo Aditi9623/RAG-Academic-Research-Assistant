@@ -24,3 +24,16 @@ def test_definition_question_category():
 def test_mixed_dataset_and_metric_question_uses_evaluation_priority():
     # Document the current classifier priority for a mixed-intent question.
     assert question_type("Which datasets and metrics are reported?") == "EVALUATION"
+
+
+def test_broad_uploaded_paper_analysis_category():
+    question = (
+        "Analyze the uploaded research paper. Summarize its research problem, "
+        "objectives, methodology, datasets, evaluation metrics, key findings, "
+        "limitations, and future work. Include page-number citations."
+    )
+    assert question_type(question) == "PAPER_ANALYSIS"
+
+
+def test_specific_limitations_question_remains_limitation():
+    assert question_type("What are the limitations of RAG?") == "LIMITATION"

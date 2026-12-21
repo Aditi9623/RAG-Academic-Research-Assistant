@@ -69,7 +69,8 @@ def main():
             print("Latency (seconds):", result["retrieval_latency_seconds"])
 
             if relevant_ids:
-                print("Judged Precision@5:", result["precision_at_k"])
+                print("Conventional Precision@5:", result["precision_at_k"])
+                print("Judged-only precision@5:", result["judged_precision_at_k"])
                 print("Recall@5:", result["recall_at_k"])
                 print("MRR:", result["mrr"])
             else:

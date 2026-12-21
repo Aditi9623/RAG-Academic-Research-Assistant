@@ -84,6 +84,28 @@ def test_corpus_falls_back_to_labeled_abstract_and_reports_unavailable_paper():
     assert result["errors"]
 
 
+def test_mismatched_pdf_is_excluded_and_abstract_remains_labeled():
+    source = paper(
+        "The PLOS healthcare RAG review",
+        "10.1371/journal.pdig.0000877",
+        "The abstract describes a systematic review of RAG for healthcare.",
+    )
+    result = build_research_corpus(
+        [source],
+        downloader=lambda _: make_pdf(
+            "An Institutional Information Assistant",
+            "This unrelated document must not be attributed to the supplied article.",
+        ),
+    )
+
+    assert result["papers"][0]["content_status"] == "indexed_abstract"
+    assert result["papers"][0]["metadata_check"] == "title_mismatch_review"
+    assert "does not match" in result["papers"][0]["content_error"]
+    assert result["chunks"]
+    assert all(chunk["content_type"] == "indexed_abstract" for chunk in result["chunks"])
+    assert all("unrelated document" not in chunk["text"] for chunk in result["chunks"])
+
+
 def test_blank_pdf_is_reported_as_unavailable_when_ocr_is_not_configured():
     document = fitz.open()
     document.new_page()
@@ -143,6 +165,21 @@ def test_explicit_gaps_are_separate_from_cross_paper_inferences():
     assert all("not an author-stated" not in item["label"] for item in result["explicit_gaps"])
 
 
+def test_future_directions_are_returned_with_exact_quote_and_page_citation():
+    chunks = [{
+        "paper_id": "P1",
+        "page": "8",
+        "chunk_id": "P1_P8_C2",
+        "text": "Future research should evaluate retrieval recall across longer academic documents.",
+    }]
+
+    result = identify_research_gaps(chunks)
+
+    assert result["future_directions"][0]["quote"] == chunks[0]["text"]
+    assert result["future_directions"][0]["citation"] == "[P1, p. 8]"
+    assert result["future_directions"][0]["evidence"]["chunk_id"] == "P1_P8_C2"
+
+
 def test_claim_checker_distinguishes_exact_missing_and_unknown_citations():
     evidence = [{"paper_id": "P1", "text": "The method improves retrieval recall on long documents."}]
 
@@ -182,6 +219,37 @@ def test_answer_checker_distinguishes_exact_source_text_from_cited_paraphrase():
     assert exact["status"] == "exact source text and citation matched"
     assert paraphrase["status"] == "citations resolve; paraphrase semantics uncertain"
     assert unresolved["status"] == "unsupported or citation unresolved"
+
+
+def test_answer_checker_accepts_only_exact_long_extracts_from_qwen_fallback():
+    from src.llm_generator import generate_evidence_summary
+
+    passage = (
+        "The study evaluates retrieval recall with cited academic evidence. "
+        * 40
+    ).strip()
+    evidence = [{
+        "paper_id": "P1",
+        "title": "A paper",
+        "page": "2",
+        "chunk_id": "P1_P2_C1",
+        "text": passage,
+    }]
+    fallback = (
+        "Evidence fallback (Qwen output not verified against the selected passages):\n"
+        + generate_evidence_summary("The selected evidence supports these statements", evidence)
+    )
+
+    verified = verify_answer_support(fallback, evidence)
+    tampered = fallback.replace(
+        "- The study evaluates",
+        "- Unsupported claim. The study evaluates",
+        1,
+    )
+    rejected = verify_answer_support(tampered, evidence)
+
+    assert verified["status"] == "exact source text and citation matched"
+    assert rejected["status"] == "unsupported or citation unresolved"
 
 
 def test_metadata_verification_does_not_claim_external_validation():
