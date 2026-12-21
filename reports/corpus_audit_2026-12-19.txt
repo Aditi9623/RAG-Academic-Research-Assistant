@@ -1,0 +1,23 @@
+﻿
+=== CORPUS & INDEX AUDIT ===
+
+[dataset\processed]
+  chunks.csv: rows=516, sha=d376de2df1811bc8, unique_paper_id=7 ['P003', 'P005', 'P006', 'P007', 'P008', 'P010', 'P016']
+  chunks_verified.csv: rows=233, sha=697c9abe8c00f8fc, unique_paper_id=6 ['P003', 'P008', 'P011', 'P012', 'P013', 'P014']
+  chunks_without_P009.csv: rows=516, sha=d376de2df1811bc8, unique_paper_id=7 ['P003', 'P005', 'P006', 'P007', 'P008', 'P010', 'P016']
+  embeddings.npy: shape=(516, 384), dtype=float32, sha=c709ced6ef694d80
+  embeddings_verified.npy: shape=(233, 384), dtype=float32, sha=9febcc9ec6976a5a
+  embeddings_without_P009.npy: shape=(516, 384), dtype=float32, sha=c709ced6ef694d80
+  faiss_index.index: ntotal=516, dim=384, sha=9b37bc95584fadb4
+  faiss_index_verified.index: ntotal=233, dim=384, sha=c423384780979f4c
+  faiss_index_without_P009.index: ntotal=516, dim=384, sha=9b37bc95584fadb4
+  papers_metadata.csv: rows=16, sha=20339de4ede3d644
+  papers_metadata_verified.csv: rows=15, sha=3b93077e7da285df
+  source_mapping_audit.csv: rows=4, sha=78cb3e0192932e66
+
+[dataset\processed\backup_before_P009_cleanup_20261207_113224]
+  chunks.csv: rows=569, sha=c36cc1188f8c6c6b, unique_paper_id=8 ['P003', 'P005', 'P006', 'P007', 'P008', 'P009', 'P010', 'P016']
+  embeddings.npy: shape=(569, 384), dtype=float32, sha=de2397347f6779f1
+  faiss_index.index: ntotal=569, dim=384, sha=36488b445e4dfe28
+  papers_metadata.csv: rows=16, sha=20339de4ede3d644
+  source_mapping_audit.csv: rows=4, sha=78cb3e0192932e66
