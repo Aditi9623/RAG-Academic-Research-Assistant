@@ -23,49 +23,96 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-
     :root {
-        --research-navy: #f1f5f9;
-        --research-teal: #2dd4bf;
-        --research-paper: #111827;
-        --research-panel: #182235;
-        --research-card: #1e293b;
-        --research-ink: #f1f5f9;
-        --research-muted: #a7b1c2;
-        --research-border: #334155;
+        --research-navy: #0f172a;
+        --research-teal: #0f766e;
+        --research-paper: #f8fafc;
+        --research-panel: #f1f5f9;
+        --research-card: #ffffff;
+        --research-ink: #0f172a;
+        --research-muted: #475569;
+        --research-border: #cbd5e1;
     }
     html, body, [data-testid="stAppViewContainer"], .stApp { background: var(--research-paper); color: var(--research-ink); }
-    .block-container { padding: 2.15rem 2.6rem 3rem; max-width: 1500px; }
-    [data-testid="stHeader"] { background: var(--research-paper); }
-    .main-title { font-size: 2.05rem; line-height: 1.2; font-weight: 680; color: #f1f5f9; letter-spacing: -.025em; margin: 0 0 .4rem; }
-    .subtitle { font-size: 1rem; line-height: 1.55; color: var(--research-muted); margin-bottom: 1.55rem; max-width: 760px; }
-    h1, h2, h3, h4 { color: #e6edf5; letter-spacing: -.012em; }
+    .block-container { padding: 3.75rem 2.4rem 2.5rem; max-width: 1500px; }
+    [data-testid="stHeader"] { background: var(--research-paper); border-bottom: 1px solid #e2e8f0; }
+    .main-title { font-size: 2.05rem; line-height: 1.2; font-weight: 700; color: var(--research-navy); letter-spacing: -.025em; margin: 0 0 .35rem; }
+    .subtitle { font-size: 1rem; line-height: 1.5; color: var(--research-muted); margin-bottom: 1.35rem; max-width: 760px; }
+    h1, h2, h3, h4 { color: var(--research-navy); letter-spacing: -.012em; }
     h2 { padding-top: .15rem; }
-    p, label, [data-testid="stMarkdownContainer"] { line-height: 1.58; color: var(--research-ink); }
+    p, label { line-height: 1.55; }
     [data-testid="stCaptionContainer"], small { color: var(--research-muted) !important; }
-    [data-testid="stTabs"] [data-baseweb="tab-list"] { gap: .25rem; border-bottom: 1px solid var(--research-border); }
-    [data-testid="stTabs"] button[data-baseweb="tab"] { color: #a7b1c2; font-weight: 550; padding: .65rem .9rem; }
-    [data-testid="stTabs"] button[aria-selected="true"] { color: var(--research-teal); border-bottom-color: var(--research-teal); }
-    [data-testid="stTabs"] [data-baseweb="tab-highlight"] { background-color: var(--research-teal); }
-    div.stButton > button, div.stDownloadButton > button { border-radius: .45rem; border: 1px solid #475569; color: #e2e8f0; background: #243247; font-weight: 600; min-height: 2.55rem; transition: background-color .12s ease, border-color .12s ease; }
-    div.stButton > button:hover, div.stDownloadButton > button:hover { border-color: #5b748c; color: #fff; background: #2b3a50; }
-    div.stButton > button[kind="primary"] { background: #0f766e; border-color: #0f766e; color: #f8fafc; }
-    div.stButton > button[kind="primary"]:hover { background: #0d665f; border-color: #0d665f; color: #fff; }
-    div.stButton > button:focus-visible, div.stDownloadButton > button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
-    [data-testid="stMetric"] { background: var(--research-card); padding: .8rem .95rem; border: 1px solid var(--research-border); border-radius: .55rem; box-shadow: 0 1px 3px rgba(0,0,0,.16); }
+
+    /* Tabs: teal active text & underline, no red highlight bleed */
+    [data-testid="stTabs"] [data-baseweb="tab-list"] { gap: .35rem; border-bottom: 1px solid var(--research-border); }
+    [data-testid="stTabs"] button[data-baseweb="tab"] { padding: .6rem .9rem; border-left: none !important; border-right: none !important; border-top: none !important; }
+    [data-testid="stTabs"] button[data-baseweb="tab"],
+    [data-testid="stTabs"] button[data-baseweb="tab"] p { color: var(--research-muted); font-weight: 560; margin: 0; }
+    [data-testid="stTabs"] button[aria-selected="true"],
+    [data-testid="stTabs"] button[aria-selected="true"] p,
+    [data-testid="stTabs"] button[aria-selected="true"] [data-testid="stMarkdownContainer"] {
+        color: var(--research-teal) !important;
+        font-weight: 650 !important;
+    }
+    [data-testid="stTabs"] button[aria-selected="true"] { border-bottom: 2px solid var(--research-teal) !important; }
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"] { background-color: var(--research-teal) !important; }
+    [data-testid="stTabs"] [data-baseweb="tab-border"] { background-color: var(--research-border) !important; }
+
+    /* Buttons: keep crisp white text on primary teal button */
+    div.stButton > button, div.stDownloadButton > button {
+        border-radius: .45rem; border: 1px solid var(--research-border);
+        color: var(--research-navy); background: #ffffff;
+        font-weight: 600; min-height: 2.5rem;
+        transition: background-color .12s ease, border-color .12s ease;
+    }
+    div.stButton > button p, div.stDownloadButton > button p { color: inherit !important; margin: 0; }
+    div.stButton > button:hover, div.stDownloadButton > button:hover {
+        border-color: var(--research-teal); color: var(--research-teal) !important; background: #f0fdfa;
+    }
+    div.stButton > button[kind="primary"],
+    button[data-testid="stBaseButton-primary"] {
+        background-color: #0f766e !important; border-color: #0f766e !important; color: #ffffff !important;
+    }
+    div.stButton > button[kind="primary"] *,
+    button[data-testid="stBaseButton-primary"] * {
+        color: #ffffff !important;
+    }
+    div.stButton > button[kind="primary"]:hover,
+    button[data-testid="stBaseButton-primary"]:hover {
+        background-color: #0d665f !important; border-color: #0d665f !important; color: #ffffff !important;
+    }
+    div.stButton > button:focus-visible, div.stDownloadButton > button:focus-visible,
+    input:focus-visible, textarea:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+
+    /* Cards, inputs, alerts */
+    [data-testid="stMetric"] { background: var(--research-card); padding: .7rem .9rem; border: 1px solid #e2e8f0; border-radius: .55rem; box-shadow: 0 1px 2px rgba(15,23,42,.05); }
     [data-testid="stMetricLabel"], [data-testid="stMetricValue"] { color: var(--research-ink); }
-    [data-testid="stExpander"] { background: var(--research-card); border: 1px solid var(--research-border); border-radius: .55rem; }
-    [data-testid="stDataFrame"] { width: 100%; border: 1px solid var(--research-border); border-radius: .45rem; overflow-x: auto; }
-    [data-testid="stTextInput"] input, [data-testid="stTextArea"] textarea, [data-testid="stSelectbox"] > div, [data-testid="stMultiSelect"] > div { border-radius: .45rem; background-color: var(--research-card); color: var(--research-ink); border-color: #475569; }
-    [data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child { background: #151f30; border-right: 1px solid var(--research-border); }
-    [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { font-size: 1.05rem; color: #e6edf5; }
-    [data-testid="stSidebar"] [data-testid="stMetric"] { padding: .55rem .7rem; box-shadow: none; }
-    [data-testid="stAlert"] { border-radius: .5rem; background: var(--research-panel); color: var(--research-ink); }
-    [data-testid="stFileUploader"] { background: var(--research-panel); border: 1px dashed #52647b; border-radius: .6rem; padding: .45rem; }
-    [data-testid="stFileUploader"] button { color: #e2e8f0; }
-    .evidence-box { padding: 1rem; border-radius: .55rem; border: 1px solid var(--research-border); background: var(--research-card); margin-bottom: .75rem; }
-    @media (max-width: 900px) { .block-container { padding: 1.4rem 1.3rem 2.5rem; } }
-    @media (max-width: 700px) { .block-container { padding: 1rem .8rem 2rem; } .main-title { font-size: 1.65rem; } [data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 0; } [data-testid="stTabs"] button[data-baseweb="tab"] { padding: .55rem .5rem; font-size: .88rem; } }
+    [data-testid="stExpander"] { background: var(--research-card); border: 1px solid #e2e8f0; border-radius: .55rem; }
+    [data-testid="stDataFrame"] { width: 100%; border: 1px solid #e2e8f0; border-radius: .45rem; overflow-x: auto; background: #ffffff; }
+    [data-testid="stTextInput"] input, [data-testid="stTextArea"] textarea,
+    [data-testid="stSelectbox"] > div, [data-testid="stMultiSelect"] > div {
+        border-radius: .45rem; background-color: #ffffff; color: var(--research-ink); border-color: var(--research-border);
+    }
+    [data-testid="stAlert"] { border-radius: .5rem; }
+    [data-testid="stFileUploader"] { background: #ffffff; border: 1px dashed #94a3b8; border-radius: .6rem; padding: .45rem; }
+    .evidence-box { padding: 1rem; border-radius: .55rem; border: 1px solid #e2e8f0; background: var(--research-card); margin-bottom: .75rem; }
+
+    /* Compact sidebar so Document Chunks (616) and Papers (10) fit without clipping */
+    [data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child { background: #f1f5f9; border-right: 1px solid #e2e8f0; }
+    [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { padding: 1.1rem 1.1rem 1rem; }
+    [data-testid="stSidebar"] hr { margin: .65rem 0; }
+    [data-testid="stSidebar"] p { margin-bottom: .25rem; line-height: 1.35; }
+    [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { font-size: 1rem; margin: .2rem 0 .45rem; color: var(--research-navy); }
+    [data-testid="stSidebar"] [data-testid="stMetric"] { padding: .45rem .7rem; box-shadow: none; }
+    [data-testid="stSidebar"] [data-testid="stMetricValue"] { font-size: 1.5rem; }
+
+    @media (max-width: 900px) { .block-container { padding: 3.5rem 1.3rem 2.5rem; } }
+    @media (max-width: 700px) {
+        .block-container { padding: 1rem .8rem 2rem; }
+        .main-title { font-size: 1.65rem; }
+        [data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 0; }
+        [data-testid="stTabs"] button[data-baseweb="tab"] { padding: .55rem .5rem; font-size: .88rem; }
+    }
     </style>
     """,
     unsafe_allow_html=True
@@ -78,6 +125,49 @@ st.markdown(
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CHUNKS_PATH = os.path.join(BASE_DIR, "dataset", "processed", "chunks.csv")
+METADATA_PATH = os.path.join(BASE_DIR, "dataset", "processed", "papers_metadata.csv")
+
+
+@st.cache_data
+def _load_corpus_summary(chunks_path, metadata_path, chunks_mtime, metadata_mtime):
+    from src.citation_validator import normalize_doi
+    chunks_df = pd.read_csv(chunks_path)
+    paper_ids = set(chunks_df["paper_id"].astype(str).str.strip()) if "paper_id" in chunks_df.columns else set()
+    active_dois = set()
+    if "doi" in chunks_df.columns:
+        for val in chunks_df["doi"].dropna().astype(str):
+            nd = normalize_doi(val)
+            if nd:
+                active_dois.add(nd)
+    if os.path.isfile(metadata_path):
+        meta_df = pd.read_csv(metadata_path)
+        if {"paper_number", "doi"}.issubset(meta_df.columns):
+            for _, row in meta_df.iterrows():
+                num = pd.to_numeric(row.get("paper_number"), errors="coerce")
+                if pd.notna(num) and f"P{int(num):03d}" in paper_ids:
+                    nd = normalize_doi(row.get("doi", ""))
+                    if nd:
+                        active_dois.add(nd)
+    return len(chunks_df), len(paper_ids), sorted(active_dois)
+
+
+def _get_corpus_summary():
+    c_mt = os.path.getmtime(CHUNKS_PATH) if os.path.isfile(CHUNKS_PATH) else 0.0
+    m_mt = os.path.getmtime(METADATA_PATH) if os.path.isfile(METADATA_PATH) else 0.0
+    return _load_corpus_summary(CHUNKS_PATH, METADATA_PATH, c_mt, m_mt)
+
+
+@st.cache_data
+def _load_validator_tables(chunks_path, metadata_path, chunks_mtime, metadata_mtime):
+    cat_df = pd.read_csv(metadata_path, dtype=str, keep_default_na=False) if os.path.isfile(metadata_path) else None
+    chk_df = pd.read_csv(chunks_path, dtype=str, keep_default_na=False) if os.path.isfile(chunks_path) else None
+    return cat_df, chk_df
+
+
+def _get_validator_tables():
+    c_mt = os.path.getmtime(CHUNKS_PATH) if os.path.isfile(CHUNKS_PATH) else 0.0
+    m_mt = os.path.getmtime(METADATA_PATH) if os.path.isfile(METADATA_PATH) else 0.0
+    return _load_validator_tables(CHUNKS_PATH, METADATA_PATH, c_mt, m_mt)
 
 
 # --------------------------------------------------
@@ -88,6 +178,12 @@ CHUNKS_PATH = os.path.join(BASE_DIR, "dataset", "processed", "chunks.csv")
 def load_models():
     from src import rag_pipeline
 
+    # The pipeline module keeps corpus/index metadata available at import,
+    # while deferring model weights. Initialize them here for tabs that call
+    # embedding and reranking methods directly.
+    initialize = getattr(rag_pipeline, "ensure_resources_loaded", None)
+    if callable(initialize):
+        initialize()
     return rag_pipeline
 
 
@@ -103,6 +199,7 @@ def _reset_discovery():
     st.session_state["discovery_topic"] = ""
     st.session_state.pop("openalex_results", None)
     st.session_state.pop("openalex_error", None)
+    st.session_state.pop("discovery_source_errors", None)
 
 
 def _reset_workbench():
@@ -190,16 +287,16 @@ with st.sidebar:
     st.write("**Current Dataset**")
 
     try:
-        dataset_preview = pd.read_csv(CHUNKS_PATH)
+        chunk_count, paper_count, _ = _get_corpus_summary()
 
         st.metric(
             "Document Chunks",
-            len(dataset_preview)
+            chunk_count
         )
 
         st.metric(
             "Papers",
-            dataset_preview["paper_id"].nunique()
+            paper_count
         )
 
     except Exception:
@@ -266,6 +363,23 @@ with ask_tab:
                 st.subheader("Grounded Research Answer")
                 st.caption(result.get("answer_origin", "Answer provenance unavailable"))
                 st.write(result["answer"])
+                if evidence:
+                    try:
+                        from src.citation_validator import validate_citations
+                        cat_df, chk_df = _get_validator_tables()
+                        cv_res = validate_citations(result["answer"], evidence, catalog_df=cat_df, chunks_df=chk_df)
+                        cv_sum = cv_res["summary"]
+                        with st.expander("Citation & Metadata Screening", expanded=False):
+                            c1, c2, c3, c4 = st.columns(4)
+                            c1.metric("Citations Checked", cv_sum["citations_checked"])
+                            c2.metric("Valid Citations", cv_sum["valid_citations"])
+                            c3.metric("Flagged", cv_sum["flagged_citations"])
+                            c4.metric("Lexical Supported", f"{cv_sum['lexical_supported_claims']}/{cv_sum['total_claims']}")
+                            for issue in cv_res["issues"][:10]:
+                                st.warning(issue)
+                            st.caption("Lexical and metadata screening only; not semantic entailment/NLI.")
+                    except Exception as cv_err:
+                        st.caption(f"Citation screening unavailable: {cv_err}")
                 st.subheader("Evidence & Citations")
                 if evidence:
                     for rank, item in enumerate(evidence, start=1):
@@ -318,9 +432,9 @@ with ask_tab:
 with discovery_tab:
     st.subheader("Discover scholarly literature")
     st.write(
-        "Search OpenAlex for scholarly records. Discovery returns metadata and "
-        "an abstract when indexed; it does not download a PDF or add a paper "
-        "to the processed RAG corpus."
+        "Search OpenAlex and Crossref for scholarly records. Discovery returns "
+        "metadata and indexed abstracts; use Multi-paper research to retrieve "
+        "accessible full text, compare evidence, identify gaps, and draft an outline."
     )
     st.caption(
         "Optionally configure OPENALEX_MAILTO with a contact email for "
@@ -333,72 +447,195 @@ with discovery_tab:
     )
     st.button("New Search / Reset", key="reset_discovery", on_click=_reset_discovery)
     result_limit = st.slider(
-        "Maximum results", min_value=1, max_value=20, value=10
+        "Maximum results", min_value=1, max_value=30, value=20
     )
-    if st.button("Search OpenAlex", key="search_openalex"):
+    if st.button("Search OpenAlex and Crossref", key="search_openalex"):
         if not topic.strip():
             st.warning("Enter a research topic before searching.")
         else:
             try:
-                from src.academic_search import (
-                    rank_papers,
-                    search_academic_papers,
-                )
+                from src.academic_search import search_across_sources
 
-                with st.spinner("Searching OpenAlex..."):
-                    found = search_academic_papers(topic, max_results=result_limit)
-                    st.session_state["openalex_results"] = rank_papers(
-                        found, final_results=result_limit
+                with st.spinner("Searching OpenAlex and Crossref..."):
+                    found, source_errors = search_across_sources(
+                        topic, max_results=result_limit
                     )
+                    st.session_state["openalex_results"] = found
+                    st.session_state["discovery_source_errors"] = source_errors
                     st.session_state["openalex_error"] = ""
+                    st.session_state["discovery_last_topic"] = topic.strip()
+                    st.session_state.pop("disc_sent_notice", None)
             except (requests.RequestException, ValueError) as error:
                 st.session_state["openalex_results"] = []
                 st.session_state["openalex_error"] = str(error)
 
     if st.session_state.get("openalex_error"):
         st.error(
-            "OpenAlex search failed. The existing local-corpus Q&A remains "
+            "Scholarly search failed. The existing local-corpus Q&A remains "
             f"available. Details: {st.session_state['openalex_error']}"
         )
 
-    for number, paper in enumerate(
-        st.session_state.get("openalex_results", []), start=1
-    ):
-        with st.expander(f"{number}. {paper['title']}", expanded=number == 1):
+    for source_error in st.session_state.get("discovery_source_errors", []):
+        st.warning(f"Partial discovery result: {source_error}")
+
+    _raw_disc = st.session_state.get("openalex_results", [])
+    _filtered_disc = []
+    if _raw_disc:
+        import re as _re
+        from src.academic_search import (
+            build_discovery_csv_bytes,
+            build_discovery_markdown,
+            build_discovery_rows,
+            classify_record_type,
+            clean_discovery_abstract,
+            sort_papers_by_priority,
+        )
+        from src.pdf_reports import discovery_literature_pdf
+
+        _sorted_disc = sort_papers_by_priority(_raw_disc)
+        _fc1, _fc2, _fc3 = st.columns(3)
+        _only_abs = _fc1.checkbox("Only with abstract", key="disc_only_abs")
+        _only_pdf = _fc2.checkbox("Only with PDF URL", key="disc_only_pdf")
+        _hide_pb = _fc3.checkbox("Hide preprints / books", key="disc_hide_pb")
+
+        for _p in _sorted_disc:
+            _meta = classify_record_type(_p)
+            _cabs = clean_discovery_abstract(_p.get("abstract"))
+            if _only_abs and not _cabs:
+                continue
+            if _only_pdf and not _p.get("pdf_url"):
+                continue
+            if _hide_pb and (_meta["is_preprint"] or _meta["is_book"]):
+                continue
+            _filtered_disc.append(_p)
+
+        _active_topic = st.session_state.get("discovery_last_topic") or topic.strip() or "literature"
+        _slug = _re.sub(r"[^a-zA-Z0-9]+", "_", _active_topic.lower()).strip("_")[:48] or "literature"
+        _rows = build_discovery_rows(_filtered_disc)
+        _n_high = sum(r["priority_tier"] == "High" for r in _rows)
+        st.caption(
+            f"Sorted High -> Low priority (metadata screening aid). Showing {len(_rows)} of {len(_sorted_disc)} records "
+            f"({_n_high} High priority, {sum(r['abstract_status'] == 'Indexed' for r in _rows)} with abstract, "
+            f"{sum(bool(r['pdf_url']) for r in _rows)} with PDF URL)."
+        )
+
+        if _rows:
+            _d1, _d2, _d3 = st.columns(3)
+            _d1.download_button(
+                "Download Table (CSV)",
+                data=build_discovery_csv_bytes(_filtered_disc),
+                file_name=f"literature_table_{_slug}.csv",
+                mime="text/csv",
+                width="stretch",
+                key="disc_dl_csv",
+            )
+            _d2.download_button(
+                "Download Table (Markdown)",
+                data=build_discovery_markdown(_active_topic, _filtered_disc).encode("utf-8"),
+                file_name=f"literature_table_{_slug}.md",
+                mime="text/markdown",
+                width="stretch",
+                key="disc_dl_md",
+            )
+            _d3.download_button(
+                "Download Combined PDF",
+                data=discovery_literature_pdf(_active_topic, _filtered_disc),
+                file_name=f"literature_discovery_{_slug}.pdf",
+                mime="application/pdf",
+                width="stretch",
+                key="disc_dl_pdf",
+            )
+
+            def _send_disc_to_workbench(sent_papers, sent_topic):
+                for _k in (
+                    "workbench_analysis", "workbench_availability", "workbench_claim_result",
+                    "workbench_crossref_checks", "workbench_citations", "workbench_question",
+                ):
+                    st.session_state.pop(_k, None)
+                st.session_state["workbench_results"] = list(sent_papers)
+                st.session_state["workbench_topic"] = sent_topic
+                st.session_state["workbench_selected"] = []
+                st.session_state["workbench_search_errors"] = []
+                st.session_state["disc_sent_notice"] = (
+                    f"Sent {len(sent_papers)} papers (sorted High -> Low priority) to Multi-paper research. "
+                    "Open the Multi-paper research tab to select 10-15 papers and extract Problem, Objectives, Methodology & Gaps."
+                )
+
+            st.button(
+                "Send these papers to Multi-paper research ->",
+                key="send_disc_to_wb",
+                type="primary",
+                width="stretch",
+                on_click=_send_disc_to_workbench,
+                args=(list(_filtered_disc), _active_topic),
+            )
+            if st.session_state.get("disc_sent_notice"):
+                st.success(st.session_state["disc_sent_notice"])
+
+            with st.expander("Literature table preview (High -> Low priority)", expanded=True):
+                st.dataframe(
+                    [
+                        {
+                            "#": r["index"],
+                            "Priority": f"{r['priority_tier']} ({r['priority_score']}/22)",
+                            "Title": r["title"],
+                            "Authors": r["authors"],
+                            "Year": r["year"],
+                            "Source": r["source"],
+                            "Type": r["record_type"],
+                            "Abstract": r["abstract_status"],
+                            "Reported Excerpt": r["excerpt"],
+                            "DOI": r["doi"] or "Not provided",
+                            "PDF URL": r["pdf_url"] or "No",
+                        }
+                        for r in _rows
+                    ],
+                    width="stretch",
+                    hide_index=True,
+                )
+        else:
+            st.info("No records match the current filters.")
+
+    for number, paper in enumerate(_filtered_disc, start=1):
+        _rec_meta = classify_record_type(paper)
+        _clean_abs = clean_discovery_abstract(paper.get("abstract"))
+        _pt = paper.get("priority_tier") or "Low"
+        _ps = paper.get("priority_score") if paper.get("priority_score") is not None else 0
+        with st.expander(f"{number}. [{_pt}] {paper['title']}", expanded=number == 1):
+            st.caption(
+                f"Priority: {_pt} ({_ps}/22)  |  Source: {paper.get('source_database') or 'Scholarly index'}  |  Type: {_rec_meta['label']}"
+            )
             st.write(f"**Authors:** {paper.get('authors') or 'Not provided'}")
             st.write(f"**Year:** {paper.get('year') or 'Not provided'}")
             st.write(f"**DOI:** {paper.get('doi') or 'Not provided'}")
             if paper.get("url"):
                 st.markdown(f"[Scholarly record]({paper['url']})")
-            if paper.get("abstract"):
-                st.markdown("**OpenAlex-indexed abstract (not full text):**")
-                st.write(paper["abstract"])
+            if _clean_abs:
+                st.markdown("**Indexed abstract (not full text):**")
+                st.write(_clean_abs)
             else:
-                st.info("OpenAlex did not provide an indexed abstract.")
+                st.info("No indexed abstract was returned.")
             if paper.get("pdf_url"):
                 st.markdown(f"[PDF source URL]({paper['pdf_url']})")
             else:
                 st.write("No PDF URL was returned.")
 
-            doi = str(paper.get("doi") or "").strip().casefold()
+            from src.citation_validator import normalize_doi as _norm_doi
+            doi = _norm_doi(paper.get("doi") or "")
             verified_local_match = False
-            if doi and pipeline is not None:
-                for file_name, source in pipeline.ASSOCIATED_SOURCES.items():
-                    rows = pipeline.chunks_df[
-                        pipeline.chunks_df["file_name"].astype(str) == file_name
-                    ]
-                    if (
-                        str(source.get("doi") or "").strip().casefold() == doi
-                        and not rows.empty
-                        and (rows["title"].astype(str) == str(source.get("title"))).all()
-                    ):
-                        verified_local_match = True
-                        break
+            local_check_ok = False
+            if doi:
+                try:
+                    _, _, active_dois = _get_corpus_summary()
+                    local_check_ok = True
+                    verified_local_match = doi in active_dois
+                except Exception:
+                    local_check_ok = False
             if verified_local_match:
-                st.success("A metadata-consistent copy is already downloaded and processed locally.")
-            elif pipeline is None:
+                st.success("A matching DOI is already present in the verified local corpus.")
+            elif doi and not local_check_ok:
                 st.caption(
-                    "Local-corpus matching was not checked; this discovery "
+                    "Local-corpus matching could not be checked; this discovery "
                     "record has not been added to the current session corpus."
                 )
             else:
@@ -598,7 +835,7 @@ with workbench_tab:
         "Records to retrieve across both sources",
         min_value=2,
         max_value=30,
-        value=12,
+        value=20,
         key="workbench_limit",
     )
     if st.button("Search OpenAlex and Crossref", key="workbench_search"):
@@ -608,19 +845,19 @@ with workbench_tab:
             "workbench_citations",
         ):
             st.session_state.pop(key, None)
-        st.session_state.pop("workbench_selected", None)
+        st.session_state["workbench_selected"] = []
         st.session_state.pop("workbench_question", None)
         if not research_topic.strip():
             st.warning("Enter a research topic.")
         else:
             try:
-                from src.academic_search import search_across_sources
+                from src.academic_search import search_across_sources, sort_papers_by_priority
 
                 with st.spinner("Searching scholarly indexes..."):
                     records, source_errors = search_across_sources(
                         research_topic, max_results=search_limit
                     )
-                st.session_state["workbench_results"] = records
+                st.session_state["workbench_results"] = sort_papers_by_priority(records)
                 st.session_state["workbench_search_errors"] = source_errors
             except Exception as error:
                 st.session_state["workbench_search_errors"] = [str(error)]
@@ -631,44 +868,109 @@ with workbench_tab:
 
     records = st.session_state.get("workbench_results", [])
     if records:
-        labels = {
-            f"{number}. {paper.get('title', 'Untitled')} | "
-            f"{paper.get('source_database', 'source')} | "
-            f"{paper.get('year') or 'year unknown'} | "
-            f"{paper.get('doi') or 'DOI unavailable'}": paper
-            for number, paper in enumerate(records, start=1)
-        }
+        from src.academic_search import (
+            build_discovery_rows,
+            clean_discovery_abstract,
+            sort_papers_by_priority,
+        )
+
+        records = sort_papers_by_priority(records)
+        st.session_state["workbench_results"] = records
+        _wb_rows = build_discovery_rows(records)
+        labels = {}
+        _abs_labels = []
+        for _r, _paper in zip(_wb_rows, records):
+            _lbl = (
+                f"{_r['index']}. [{_r['priority_tier']} {_r['priority_score']}/22] "
+                f"{_r['title']} | {_r['source']} | {_r['year']} | {_r['doi'] or 'DOI unavailable'}"
+            )
+            labels[_lbl] = _paper
+            if _r["abstract_status"] == "Indexed":
+                _abs_labels.append(_lbl)
+
+        with st.expander("Candidate papers sorted High -> Low priority", expanded=True):
+            st.dataframe(
+                [
+                    {
+                        "#": r["index"],
+                        "Priority": f"{r['priority_tier']} ({r['priority_score']}/22)",
+                        "Title": r["title"],
+                        "Year": r["year"],
+                        "Source": r["source"],
+                        "Type": r["record_type"],
+                        "Abstract": r["abstract_status"],
+                        "PDF URL": "Yes" if r["pdf_url"] else "No",
+                    }
+                    for r in _wb_rows
+                ],
+                width="stretch",
+                hide_index=True,
+            )
+
+        if "workbench_selected" not in st.session_state:
+            st.session_state["workbench_selected"] = []
+        else:
+            st.session_state["workbench_selected"] = [
+                _x for _x in st.session_state["workbench_selected"] if _x in labels
+            ]
+
+        def _set_wb_sel(vals):
+            st.session_state["workbench_selected"] = list(vals)
+
+        _qb1, _qb2, _qb3 = st.columns(3)
+        _qb1.button(
+            "Select top 10 (with abstract)",
+            key="wb_sel_top10",
+            width="stretch",
+            on_click=_set_wb_sel,
+            args=(_abs_labels[:10],),
+        )
+        _qb2.button(
+            "Select top 15 (with abstract)",
+            key="wb_sel_top15",
+            width="stretch",
+            on_click=_set_wb_sel,
+            args=(_abs_labels[:15],),
+        )
+        _qb3.button(
+            "Clear selection",
+            key="wb_sel_clear",
+            width="stretch",
+            on_click=_set_wb_sel,
+            args=([],),
+        )
+
         selected_labels = st.multiselect(
-            "Select papers to retrieve and analyze (up to 8)",
+            "Select papers to analyze (10-15 recommended, up to 15; nothing auto-selected)",
             options=list(labels),
-            default=list(labels)[:min(5, len(labels))],
             key="workbench_selected",
         )
-        if len(selected_labels) > 8:
-            st.warning("Select at most 8 papers so full-text review remains manageable.")
-            selected_labels = selected_labels[:8]
+        if len(selected_labels) > 15:
+            st.warning("Select at most 15 papers per analysis run.")
+            selected_labels = selected_labels[:15]
+
+        analysis_mode = st.radio(
+            "Analysis mode",
+            options=[
+                "Fast Abstract Analysis (1-2 sec, recommended for 10-15 papers)",
+                "Deep Full-Text PDF Analysis (slower: downloads PDFs + loads CPU models)",
+            ],
+            index=0,
+            key="workbench_mode",
+        )
         analysis_question = st.text_input(
             "Research question for evidence retrieval",
             value=f"What do these papers report about {research_topic.strip()}?",
             key="workbench_question",
         )
-        if st.button("Retrieve and analyze selected papers", key="workbench_analyze"):
+        if st.button("Retrieve and analyze selected papers", key="workbench_analyze", type="primary"):
             if not selected_labels:
                 st.warning("Select at least one paper.")
             elif not research_topic.strip():
                 st.warning("Enter a research topic.")
             else:
+                from src.academic_search import extract_fast_abstract_analysis
                 from src.paper_drafter import build_research_paper_draft
-                from src.research_workflow import (
-                    build_research_corpus,
-                    compare_papers,
-                    identify_research_gaps,
-                    paper_id_for_record,
-                    retrieve_selected_evidence,
-                    verify_answer_support,
-                    verify_metadata_against_crossref,
-                    verify_paper_metadata,
-                )
 
                 selected_papers = [labels[label] for label in selected_labels]
                 st.session_state.pop("workbench_analysis", None)
@@ -676,89 +978,163 @@ with workbench_tab:
                 st.session_state.pop("workbench_claim_result", None)
                 st.session_state.pop("workbench_citations", None)
                 st.session_state.pop("workbench_crossref_checks", None)
-                corpus = None
-                try:
-                    with st.spinner(
-                        "Retrieving accessible content and loading local embedding/reranking models..."
-                    ):
-                        corpus = build_research_corpus(selected_papers)
-                        if not corpus["chunks"]:
-                            st.session_state["workbench_availability"] = corpus
-                            raise ValueError(
-                                "No selected record provided readable PDF text or an indexed abstract."
-                            )
-                        pipeline = load_models()
-                        evidence = []
-                        for paper in corpus["papers"]:
-                            paper_chunks = [
-                                item for item in corpus["chunks"]
-                                if item["paper_id"] == paper_id_for_record(paper)
-                            ]
-                            evidence.extend(
-                                retrieve_selected_evidence(
-                                    analysis_question,
-                                    paper_chunks,
-                                    pipeline.embedding_model,
-                                    pipeline.reranker,
-                                    top_k=3,
-                                )
-                            )
-                        answer_error = ""
-                        if evidence:
-                            try:
-                                generated_answer = pipeline.generate_answer(
-                                    analysis_question, evidence
-                                )
-                            except Exception as error:
-                                from src.llm_generator import generate_evidence_summary
 
-                                answer_error = str(error)
-                                generated_answer = generate_evidence_summary(
-                                    "The selected evidence supports these statements",
-                                    evidence,
-                                )
-                        else:
-                            generated_answer = (
-                                "The retrieved academic evidence is insufficient "
-                                "to answer this question reliably."
+                if analysis_mode.startswith("Fast Abstract"):
+                    corpus = None
+                    try:
+                        with st.status("Extracting Problem, Objectives, Methodology & Gaps...", expanded=True) as _wb_status:
+                            st.write(f"Step 1/3: Screening {len(selected_papers)} selected records and cleaning indexed abstracts...")
+                            fast_res = extract_fast_abstract_analysis(
+                                selected_papers, topic=research_topic.strip(), question=analysis_question.strip()
                             )
-                        answer_support = verify_answer_support(
-                            generated_answer, evidence
-                        )
-                        answer_grounded = (
-                            answer_support["status"]
-                            == "exact source text and citation matched"
-                        )
-                        comparison = compare_papers(corpus["papers"], corpus["chunks"])
-                        gaps = identify_research_gaps(corpus["chunks"])
-                        draft = build_research_paper_draft(
-                            research_topic, comparison, gaps, corpus["papers"]
-                        )
-                        metadata_checks = verify_paper_metadata(corpus["papers"])
-                    st.session_state["workbench_analysis"] = {
-                        "topic": research_topic,
-                        "question": analysis_question,
-                        "answer": generated_answer,
-                        "answer_grounded": answer_grounded,
-                        "answer_support": answer_support,
-                        "answer_error": answer_error,
-                        "papers": corpus["papers"],
-                        "chunks": corpus["chunks"],
-                        "evidence": evidence,
-                        "comparison": comparison,
-                        "gaps": gaps,
-                        "draft": draft,
-                        "metadata_checks": metadata_checks,
-                        "errors": corpus["errors"],
-                    }
-                except Exception as error:
-                    if corpus is not None and not corpus.get("chunks"):
-                        st.warning(
-                            "None of the selected records supplied readable full text or an indexed abstract. "
-                            "Search again for records with abstracts, or select a paper with an accessible open PDF."
-                        )
-                    else:
-                        st.error(f"Selected-paper analysis failed: {error}")
+                            corpus = {
+                                "papers": fast_res["papers"],
+                                "chunks": fast_res["chunks"],
+                                "errors": fast_res["errors"],
+                            }
+                            if not fast_res["chunks"]:
+                                st.session_state["workbench_availability"] = corpus
+                                _wb_status.update(label="No indexed abstracts found in selection", state="error")
+                                raise ValueError("No selected record provided an indexed abstract.")
+                            st.write(
+                                f"Step 2/3: Extracted structured fields from {fast_res['indexed_count']} indexed abstracts "
+                                f"({fast_res['missing_count']} missing honestly flagged)."
+                            )
+                            st.write("Step 3/3: Assembling synthesized gaps, draft outline, and export files...")
+                            draft = build_research_paper_draft(
+                                research_topic, fast_res["comparison"], fast_res["gaps"], fast_res["papers"]
+                            )
+                            _wb_status.update(
+                                label=f"Done! Analyzed {fast_res['indexed_count']} of {len(selected_papers)} selected papers (fast abstract mode).",
+                                state="complete",
+                            )
+                        st.session_state["workbench_analysis"] = {
+                            "topic": research_topic,
+                            "question": analysis_question,
+                            "mode": "fast_abstract",
+                            "fast_analysis": fast_res,
+                            "answer": fast_res["answer"],
+                            "answer_grounded": fast_res["answer_grounded"],
+                            "answer_support": fast_res["answer_support"],
+                            "answer_error": "",
+                            "papers": fast_res["papers"],
+                            "chunks": fast_res["chunks"],
+                            "evidence": fast_res["evidence"],
+                            "comparison": fast_res["comparison"],
+                            "gaps": fast_res["gaps"],
+                            "draft": draft,
+                            "metadata_checks": fast_res["metadata_checks"],
+                            "errors": fast_res["errors"],
+                        }
+                    except Exception as error:
+                        if corpus is not None and not corpus.get("chunks"):
+                            st.warning(
+                                "None of the selected records supplied an indexed abstract. "
+                                "Select papers marked Abstract=Indexed, or switch to Deep Full-Text PDF Analysis."
+                            )
+                        else:
+                            st.error(f"Fast abstract analysis failed: {error}")
+                else:
+                    from src.research_workflow import (
+                        build_research_corpus,
+                        compare_papers,
+                        identify_research_gaps,
+                        paper_id_for_record,
+                        retrieve_selected_evidence,
+                        verify_answer_support,
+                        verify_metadata_against_crossref,
+                        verify_paper_metadata,
+                    )
+
+                    corpus = None
+                    try:
+                        with st.status("Running deep full-text PDF analysis...", expanded=True) as _wb_status:
+                            st.write(f"Step 1/4: Fetching accessible PDFs / abstracts for {len(selected_papers)} selected papers...")
+                            corpus = build_research_corpus(selected_papers)
+                            if not corpus["chunks"]:
+                                st.session_state["workbench_availability"] = corpus
+                                _wb_status.update(label="No readable content found", state="error")
+                                raise ValueError(
+                                    "No selected record provided readable PDF text or an indexed abstract."
+                                )
+                            st.write(f"Step 2/4: Built {len(corpus['chunks'])} chunks. Loading local embedding & reranking models (CPU cold load may take ~70s)...")
+                            pipeline = load_models()
+                            st.write("Step 3/4: Retrieving top evidence passages per paper...")
+                            evidence = []
+                            for _pi, paper in enumerate(corpus["papers"], start=1):
+                                paper_chunks = [
+                                    item for item in corpus["chunks"]
+                                    if item["paper_id"] == paper_id_for_record(paper)
+                                ]
+                                st.write(f"  - Retrieving paper {_pi}/{len(corpus['papers'])}: {paper.get('title', 'Untitled')[:70]}")
+                                evidence.extend(
+                                    retrieve_selected_evidence(
+                                        analysis_question,
+                                        paper_chunks,
+                                        pipeline.embedding_model,
+                                        pipeline.reranker,
+                                        top_k=3,
+                                    )
+                                )
+                            st.write("Step 4/4: Generating cited answer, comparison table, gaps & draft...")
+                            answer_error = ""
+                            if evidence:
+                                try:
+                                    generated_answer = pipeline.generate_answer(
+                                        analysis_question, evidence
+                                    )
+                                except Exception as error:
+                                    from src.llm_generator import generate_evidence_summary
+
+                                    answer_error = str(error)
+                                    generated_answer = generate_evidence_summary(
+                                        "The selected evidence supports these statements",
+                                        evidence,
+                                    )
+                            else:
+                                generated_answer = (
+                                    "The retrieved academic evidence is insufficient "
+                                    "to answer this question reliably."
+                                )
+                            answer_support = verify_answer_support(
+                                generated_answer, evidence
+                            )
+                            answer_grounded = (
+                                answer_support["status"]
+                                == "exact source text and citation matched"
+                            )
+                            comparison = compare_papers(corpus["papers"], corpus["chunks"])
+                            gaps = identify_research_gaps(corpus["chunks"])
+                            draft = build_research_paper_draft(
+                                research_topic, comparison, gaps, corpus["papers"]
+                            )
+                            metadata_checks = verify_paper_metadata(corpus["papers"])
+                            _wb_status.update(label="Deep full-text analysis complete.", state="complete")
+                        st.session_state["workbench_analysis"] = {
+                            "topic": research_topic,
+                            "question": analysis_question,
+                            "mode": "deep_pdf",
+                            "answer": generated_answer,
+                            "answer_grounded": answer_grounded,
+                            "answer_support": answer_support,
+                            "answer_error": answer_error,
+                            "papers": corpus["papers"],
+                            "chunks": corpus["chunks"],
+                            "evidence": evidence,
+                            "comparison": comparison,
+                            "gaps": gaps,
+                            "draft": draft,
+                            "metadata_checks": metadata_checks,
+                            "errors": corpus["errors"],
+                        }
+                    except Exception as error:
+                        if corpus is not None and not corpus.get("chunks"):
+                            st.warning(
+                                "None of the selected records supplied readable full text or an indexed abstract. "
+                                "Search again for records with abstracts, or select a paper with an accessible open PDF."
+                            )
+                        else:
+                            st.error(f"Selected-paper analysis failed: {error}")
 
     availability = st.session_state.get("workbench_availability")
     if availability and not availability.get("chunks"):
@@ -781,6 +1157,7 @@ with workbench_tab:
     analysis = st.session_state.get("workbench_analysis")
     if analysis:
         from src.research_workflow import evaluate_workflow, verify_claim_support
+        from src.topic_report import build_topic_research_report
 
         for error in analysis["errors"]:
             st.warning(error)
@@ -820,6 +1197,97 @@ with workbench_tab:
             hide_index=True,
         )
 
+        topic_report_markdown = build_topic_research_report(analysis)
+        _fast_data = analysis.get("fast_analysis")
+        if _fast_data:
+            import re as _re_wb
+            from src.academic_search import (
+                build_fast_analysis_csv_bytes,
+                build_fast_analysis_markdown,
+            )
+            from src.pdf_reports import fast_analysis_pdf
+
+            _wb_slug = _re_wb.sub(r"[^a-zA-Z0-9]+", "_", str(analysis.get("topic") or "analysis").lower()).strip("_")[:48] or "analysis"
+            st.subheader("Problem, Objectives, Methodology & Gaps (Selected Papers)")
+            st.caption(
+                "Extracted verbatim from cleaned indexed abstracts (preliminary screening). "
+                "Verify final manuscript claims against full-text PDFs."
+            )
+            _mc1, _mc2, _mc3, _mc4 = st.columns(4)
+            _mc1.metric("Selected papers", len(_fast_data["paper_rows"]))
+            _mc2.metric("With abstract", _fast_data["indexed_count"])
+            _mc3.metric("Missing abstract", _fast_data["missing_count"])
+            _mc4.metric("Synthesized gaps", len(_fast_data["synthesized_gaps"]))
+
+            _fd1, _fd2, _fd3 = st.columns(3)
+            _fd1.download_button(
+                "Download Fast Analysis (CSV)",
+                data=build_fast_analysis_csv_bytes(_fast_data),
+                file_name=f"selected_analysis_{_wb_slug}.csv",
+                mime="text/csv",
+                width="stretch",
+                key="fast_dl_csv",
+            )
+            _fd2.download_button(
+                "Download Fast Analysis (Markdown)",
+                data=build_fast_analysis_markdown(analysis["topic"], _fast_data).encode("utf-8"),
+                file_name=f"selected_analysis_{_wb_slug}.md",
+                mime="text/markdown",
+                width="stretch",
+                key="fast_dl_md",
+            )
+            _fd3.download_button(
+                "Download Fast Analysis (PDF)",
+                data=fast_analysis_pdf(analysis["topic"], _fast_data),
+                file_name=f"selected_analysis_{_wb_slug}.pdf",
+                mime="application/pdf",
+                width="stretch",
+                key="fast_dl_pdf",
+            )
+            st.dataframe(
+                [
+                    {
+                        "#": r["index"],
+                        "Priority": f"{r['priority_tier']} ({r['priority_score']}/22)",
+                        "Paper (Year)": f"{r['title']} ({r['year']})",
+                        "Problem": r["Problem"],
+                        "Objectives": r["Objectives"],
+                        "Methodology": r["Methodology"],
+                        "Datasets": r["Datasets"],
+                        "Metrics / Findings": r["Metrics / Findings"],
+                        "Limitations / Gaps": r["Limitations / Gaps"],
+                    }
+                    for r in _fast_data["paper_rows"]
+                ],
+                width="stretch",
+                hide_index=True,
+            )
+            st.markdown("**Synthesized Research Gaps Across Selected Papers**")
+            if _fast_data["synthesized_gaps"]:
+                for _g in _fast_data["synthesized_gaps"]:
+                    st.markdown(
+                        f"- **{_g['theme']}** *({_g['kind']}, {_g['count']}/{_g['total']} indexed papers)*: "
+                        f"{_g['evidence']} `{_g['citations']}`"
+                    )
+            else:
+                st.info("No recurring gap theme met the multi-paper threshold across these abstracts.")
+
+        st.subheader("Structured topic-based research report")
+        st.caption(
+            "The report combines the selected evidence summary, paper-level comparisons, "
+            "author-stated gaps and future directions, and a citation-linked outline. "
+            "Evidence level is shown per source."
+        )
+        st.download_button(
+            "Download complete topic research report (Markdown)",
+            data=topic_report_markdown,
+            file_name="topic_research_report.md",
+            mime="text/markdown",
+            key="download_topic_research_report",
+        )
+        with st.expander("Read the complete topic research report", expanded=False):
+            st.markdown(topic_report_markdown)
+
         st.subheader("Evidence-grounded answer")
         if analysis["answer_error"]:
             st.warning(
@@ -840,6 +1308,22 @@ with workbench_tab:
                 "was insufficient evidence. Review its cited passages before use."
             )
         st.caption(analysis["answer_support"]["reason"])
+        if analysis["evidence"]:
+            try:
+                from src.citation_validator import validate_citations
+                wb_cv = validate_citations(analysis["answer"], analysis["evidence"])
+                wb_sum = wb_cv["summary"]
+                with st.expander("Citation screening details", expanded=False):
+                    w1, w2, w3, w4 = st.columns(4)
+                    w1.metric("Citations Checked", wb_sum["citations_checked"])
+                    w2.metric("Valid Citations", wb_sum["valid_citations"])
+                    w3.metric("Flagged", wb_sum["flagged_citations"])
+                    w4.metric("Lexical Supported", f"{wb_sum['lexical_supported_claims']}/{wb_sum['total_claims']}")
+                    for issue in wb_cv["issues"][:10]:
+                        st.warning(issue)
+                    st.caption("Lexical and metadata screening only; not semantic entailment/NLI.")
+            except Exception as cv_err:
+                st.caption(f"Citation screening unavailable: {cv_err}")
 
         with st.expander("Paper metadata and content checks", expanded=False):
             st.dataframe(
@@ -1061,7 +1545,7 @@ with workbench_tab:
         ]
         metrics = evaluate_workflow(
             analysis["papers"], analysis["comparison"], analysis["gaps"],
-            draft, claims, analysis["evidence"],
+            draft, claims, analysis["chunks"],
         )
         st.subheader("Run-level workflow coverage")
         metric_columns = st.columns(4)
@@ -1191,7 +1675,7 @@ with upload_tab:
                     "processed": processed, "papers": research_docs, "chunks": evidence_chunks,
                     "evidence": evidence, "answer": answer, "comparison": comparison,
                     "gaps": gaps, "draft": draft, "question_type": question_type(upload_question),
-                    "template": template_doc, "headings": headings, "task": upload_task,
+                    "template": template_doc, "headings": headings, "task": upload_task, "question": upload_question.strip(),
                 }
             except Exception as error:
                 st.error(f"Uploaded-document workflow failed: {error}")
@@ -1246,7 +1730,7 @@ with upload_tab:
         )
         from src.pdf_reports import comparison_report_pdf
         report_title = "Structured Single-Paper Analysis" if single_paper else "Academic Paper Comparison"
-        uploaded_pdf = comparison_report_pdf(upload_question, uploaded_analysis["papers"], uploaded_analysis["comparison"], uploaded_analysis["gaps"], report_title=report_title)
+        uploaded_pdf = comparison_report_pdf(uploaded_analysis.get("question", upload_question), uploaded_analysis["papers"], uploaded_analysis["comparison"], uploaded_analysis["gaps"], report_title=report_title)
         report_label = "Download single-paper analysis (PDF)" if single_paper else "Download comparison report (PDF)"
         report_name = "uploaded_single_paper_analysis.pdf" if single_paper else "uploaded_paper_comparison.pdf"
         st.download_button(report_label, uploaded_pdf, report_name, "application/pdf", key="upload_comparison_pdf")
@@ -1268,6 +1752,14 @@ with upload_tab:
             else:
                 st.info("Not drafted: no direct supporting evidence was found.")
                 draft_lines.append("_Not drafted: no direct supporting evidence was found._")
+            draft_lines.append("")
+        draft_refs = uploaded_analysis["draft"].get("references") or []
+        if draft_refs:
+            st.markdown("### References")
+            draft_lines.extend(["## References", ""])
+            for ref in draft_refs:
+                st.markdown(f"- {ref}")
+                draft_lines.append(f"- {ref}")
             draft_lines.append("")
         st.download_button("Download draft (Markdown)", "\n".join(draft_lines), "uploaded_research_draft.md", "text/markdown", key="upload_draft_md")
         from src.pdf_reports import draft_report_pdf

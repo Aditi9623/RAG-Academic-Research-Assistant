@@ -5,6 +5,24 @@ import fitz
 from streamlit.testing.v1 import AppTest
 
 
+def test_cached_pipeline_loader_initializes_deferred_models(monkeypatch):
+    import app as app_module
+    import src.rag_pipeline as pipeline
+
+    initialized = []
+    monkeypatch.setattr(
+        pipeline,
+        "ensure_resources_loaded",
+        lambda: initialized.append(True),
+    )
+    app_module.load_models.clear()
+    try:
+        assert app_module.load_models() is pipeline
+        assert initialized == [True]
+    finally:
+        app_module.load_models.clear()
+
+
 def test_app_renders_all_workflows_without_loading_models_or_calling_network():
     project_root = Path(__file__).resolve().parent.parent
     app = AppTest.from_file(str(project_root / "app.py"), default_timeout=60).run()
@@ -27,7 +45,8 @@ def test_app_multistep_workbench_with_mocked_external_content(monkeypatch):
     page.insert_textbox(
         (72, 72, 520, 760),
         "RAG evaluation study. Our objective is to study retrieval methods. "
-        "We evaluate performance on a dataset. A limitation is noisy evidence.",
+        "We evaluate performance on a dataset. A limitation is noisy evidence. "
+        "Future research should examine evidence recall in academic assistants.",
     )
     pdf_bytes = document.tobytes()
     document.close()
@@ -53,17 +72,57 @@ def test_app_multistep_workbench_with_mocked_external_content(monkeypatch):
         def predict(self, pairs):
             return [1.0] * len(pairs)
 
+    class ApiResponse:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    openalex_payload = {
+        "results": [{
+            "id": record["openalex_id"],
+            "display_name": record["title"],
+            "publication_year": record["year"],
+            "doi": record["doi"],
+            "primary_location": {
+                "landing_page_url": record["url"],
+                "pdf_url": record["pdf_url"],
+            },
+            "open_access": {"is_oa": True},
+            "authorships": [{"author": {"display_name": "Research Author"}}],
+            "abstract_inverted_index": {"RAG": [0], "evaluation": [1], "study.": [2]},
+        }],
+    }
+    crossref_payload = {
+        "message": {"items": [{
+            "title": [record["title"]],
+            "author": [{"given": "Research", "family": "Author"}],
+            "published-print": {"date-parts": [[2025]]},
+            "DOI": "10.1000/workbench",
+            "URL": record["url"],
+            "abstract": "<jats:p>RAG evaluation study abstract.</jats:p>",
+            "link": [{"URL": record["pdf_url"], "content-type": "application/pdf"}],
+        }]},
+    }
+    requested_sources = []
+
+    def mocked_api_get(url, **kwargs):
+        requested_sources.append(url)
+        return ApiResponse(
+            openalex_payload if "openalex.org" in url else crossref_payload
+        )
+
     def grounded_answer(question, evidence):
         from src.llm_generator import prepare_evidence
 
         label = prepare_evidence(evidence)[0].split("\n", 1)[0]
         return f'{evidence[0]["text"]} {label}'
 
-    monkeypatch.setattr(
-        academic_search,
-        "search_across_sources",
-        lambda topic, max_results: ([record], []),
-    )
+    monkeypatch.setattr(academic_search.requests, "get", mocked_api_get)
     monkeypatch.setattr(research_workflow, "download_pdf_bytes", lambda url: pdf_bytes)
     monkeypatch.setattr(
         src,
@@ -75,12 +134,29 @@ def test_app_multistep_workbench_with_mocked_external_content(monkeypatch):
         ),
         raising=False,
     )
+    # Streamlit's resource cache can retain the real, expensive model pipeline
+    # from another AppTest. Clear this zero-argument loader cache so this test
+    # exercises the mocked generator and reranker above.
+    import app as app_module
+    app_module.load_models.clear()
 
     project_root = Path(__file__).resolve().parent.parent
     app = AppTest.from_file(str(project_root / "app.py"), default_timeout=60).run()
     app.text_input(key="workbench_topic").set_value("RAG evaluation")
     app.button(key="workbench_search").click().run()
     assert not app.exception
+    assert len(requested_sources) == 2
+    discovered = app.session_state["workbench_results"]
+    assert len(discovered) == 1
+    assert "OpenAlex" in discovered[0]["source_database"]
+    assert "Crossref" in discovered[0]["source_database"]
+    assert app.multiselect(key="workbench_selected").value == []
+    selected_opts = list(app.multiselect(key="workbench_selected").options)
+    app.multiselect(key="workbench_selected").set_value(selected_opts).run()
+    deep_mode = next(
+        opt for opt in app.radio(key="workbench_mode").options if opt.startswith("Deep")
+    )
+    app.radio(key="workbench_mode").set_value(deep_mode).run()
     app.button(key="workbench_analyze").click().run()
 
     assert not app.exception
@@ -89,6 +165,8 @@ def test_app_multistep_workbench_with_mocked_external_content(monkeypatch):
     assert any(button.label == "Download evidence-based draft (Markdown)" for button in app.get("download_button"))
     assert any(button.label == "Download comparison evidence (CSV)" for button in app.get("download_button"))
     assert any(button.label == "Download single-paper analysis (PDF)" for button in app.get("download_button"))
+    assert any(button.label == "Download complete topic research report (Markdown)" for button in app.get("download_button"))
+    assert app.session_state["workbench_analysis"]["gaps"]["future_directions"]
     assert app.get("dataframe")
 
     app.button(key="reset_workbench").click().run()
@@ -258,19 +336,43 @@ def test_new_discovery_search_clears_results_after_search(monkeypatch):
     from src import academic_search
 
     record = {"title": "A discovered paper", "authors": "A. Author", "year": 2025, "doi": "10.1000/test", "url": "https://doi.org/10.1000/test", "abstract": "Abstract", "pdf_url": ""}
-    monkeypatch.setattr(academic_search, "search_academic_papers", lambda topic, max_results: [record])
-    monkeypatch.setattr(academic_search, "rank_papers", lambda papers, final_results: papers[:final_results])
+    calls = []
+    monkeypatch.setattr(
+        academic_search,
+        "search_across_sources",
+        lambda topic, max_results: (calls.append((topic, max_results)) or [record], []),
+    )
     project_root = Path(__file__).resolve().parent.parent
     app = AppTest.from_file(str(project_root / "app.py"), default_timeout=60).run()
     app.text_input(key="discovery_topic").set_value("retrieval")
     app.button(key="search_openalex").click().run()
     assert app.session_state["openalex_results"]
+    assert calls == [("retrieval", 20)]
 
     app.button(key="reset_discovery").click().run()
 
     assert app.text_input(key="discovery_topic").value == ""
     assert "openalex_results" not in app.session_state
     assert not app.exception
+
+
+def test_discovery_reports_partial_source_failures(monkeypatch):
+    from src import academic_search
+
+    record = {"title": "OpenAlex paper", "source_database": "OpenAlex", "abstract": "Indexed abstract"}
+    monkeypatch.setattr(
+        academic_search,
+        "search_across_sources",
+        lambda topic, max_results: ([record], ["Crossref: request timed out"]),
+    )
+    project_root = Path(__file__).resolve().parent.parent
+    app = AppTest.from_file(str(project_root / "app.py"), default_timeout=60).run()
+    app.text_input(key="discovery_topic").set_value("retrieval")
+    app.button(key="search_openalex").click().run()
+
+    assert not app.exception
+    assert app.session_state["openalex_results"] == [record]
+    assert any("Crossref: request timed out" in warning.value for warning in app.warning)
 
 
 def test_clear_upload_selection_rotates_uploader_state():
@@ -380,6 +482,8 @@ def test_workbench_reports_every_selected_paper_when_none_has_content(monkeypatc
     app = AppTest.from_file(str(project_root / "app.py"), default_timeout=60).run()
     app.text_input(key="workbench_topic").set_value("research assistant").run()
     app.button(key="workbench_search").click().run()
+    selected_opts = list(app.multiselect(key="workbench_selected").options)
+    app.multiselect(key="workbench_selected").set_value(selected_opts).run()
     app.button(key="workbench_analyze").click().run()
 
     assert not app.exception
@@ -473,6 +577,12 @@ def test_workbench_keeps_abstract_only_partial_success(monkeypatch):
     app = AppTest.from_file(str(project_root / "app.py"), default_timeout=60).run()
     app.text_input(key="workbench_topic").set_value("retrieval evidence").run()
     app.button(key="workbench_search").click().run()
+    selected_opts = list(app.multiselect(key="workbench_selected").options)
+    app.multiselect(key="workbench_selected").set_value(selected_opts).run()
+    deep_mode = next(
+        opt for opt in app.radio(key="workbench_mode").options if opt.startswith("Deep")
+    )
+    app.radio(key="workbench_mode").set_value(deep_mode).run()
     app.button(key="workbench_analyze").click().run()
 
     assert not app.exception
@@ -528,6 +638,10 @@ def test_new_workbench_search_drops_old_record_selection(monkeypatch):
     app = AppTest.from_file(str(project_root / "app.py"), default_timeout=60).run()
     app.text_input(key="workbench_topic").set_value("first topic").run()
     app.button(key="workbench_search").click().run()
+    first_options = list(app.multiselect(key="workbench_selected").options)
+    assert app.multiselect(key="workbench_selected").value == []
+    assert len(first_options) == 1 and "First retrieval study" in first_options[0]
+    app.multiselect(key="workbench_selected").set_value(first_options).run()
     first_selection = app.multiselect(key="workbench_selected").value
     assert len(first_selection) == 1 and "First retrieval study" in first_selection[0]
 
@@ -537,6 +651,8 @@ def test_new_workbench_search_drops_old_record_selection(monkeypatch):
 
     assert not app.exception
     selected = app.multiselect(key="workbench_selected").value
-    assert len(selected) == 1 and "Second retrieval study" in selected[0]
-    assert all("First retrieval study" not in label for label in selected)
+    second_options = list(app.multiselect(key="workbench_selected").options)
+    assert selected == []
+    assert len(second_options) == 1 and "Second retrieval study" in second_options[0]
+    assert all("First retrieval study" not in label for label in second_options)
     assert "second topic" in app.text_input(key="workbench_question").value

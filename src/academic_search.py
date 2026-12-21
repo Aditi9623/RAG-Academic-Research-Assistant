@@ -1,6 +1,7 @@
 import os
 import re
 import html
+import time
 import requests
 import pandas as pd
 
@@ -46,6 +47,23 @@ def normalize_text(text):
     return text.strip()
 
 
+def clean_discovery_abstract(text):
+    """Remove common OpenAlex/Crossref markup noise without altering wording."""
+    if not text:
+        return ""
+    s = str(text)
+    s = re.sub(r"</?jats:[^>]*>", " ", s, flags=re.IGNORECASE)
+    s = re.sub(re.escape("[none]") + r"\s*(?:hyphenat\b)?", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s+", " ", s).strip()
+    dashes = ":" + chr(8211) + chr(8212) + "-"
+    s = re.sub(
+        rf"^(?:(?i:abstract)\s*[{dashes}]+\s*|Abstract\s+(?=(?:Recent|This|In|The|We|To|A|An|As|With|Due|Modern|Existing|Despite|While|Because|Although|During|Today|Rapid)\b))",
+        "",
+        s,
+    )
+    return s.strip()
+
+
 def reconstruct_abstract(inverted_index):
     """Reconstruct OpenAlex's position-indexed abstract when one is available."""
     if not isinstance(inverted_index, dict):
@@ -62,9 +80,11 @@ def reconstruct_abstract(inverted_index):
     if not positioned_words:
         return ""
 
-    return " ".join(
-        positioned_words[position]
-        for position in sorted(positioned_words)
+    return clean_discovery_abstract(
+        " ".join(
+            positioned_words[position]
+            for position in sorted(positioned_words)
+        )
     )
 
 
@@ -213,13 +233,17 @@ def search_academic_papers(
     if mailto:
         params["mailto"] = mailto
 
-    response = requests.get(
-        OPENALEX_URL,
-        params=params,
-        timeout=20,
-        headers=headers,
-    )
-
+    for attempt in range(3):
+        response = requests.get(
+            OPENALEX_URL,
+            params=params,
+            timeout=20,
+            headers=headers,
+        )
+        if getattr(response, "status_code", None) in {429, 502, 503, 504} and attempt < 2:
+            time.sleep(1.5 * (attempt + 1))
+            continue
+        break
     response.raise_for_status()
 
     data = response.json()
@@ -458,7 +482,7 @@ def search_crossref_papers(topic, max_results=SEARCH_RESULTS):
         "https://api.crossref.org/works",
         params={"query": topic, "rows": min(max_results, 100), **({"mailto": mailto} if mailto else {})},
         timeout=20,
-        headers={"User-Agent": "RAGAcademicResearchAssistant/1.0"},
+        headers={"User-Agent": "RAGAcademicResearchAssistant/1.0" + (f" (mailto:{mailto})" if mailto else "")},
     )
     response.raise_for_status()
     payload = response.json().get("message", {})
@@ -517,10 +541,11 @@ def lookup_crossref_doi(doi):
     doi = re.sub(r"^https?://(dx\.)?doi\.org/", "", str(doi or "").strip(), flags=re.I)
     if not doi:
         raise ValueError("A DOI is required for Crossref verification.")
+    mailto = os.environ.get("OPENALEX_MAILTO", "").strip()
     response = requests.get(
         f"https://api.crossref.org/works/{requests.utils.quote(doi, safe='')}",
         timeout=15,
-        headers={"User-Agent": "RAGAcademicResearchAssistant/1.0"},
+        headers={"User-Agent": "RAGAcademicResearchAssistant/1.0" + (f" (mailto:{mailto})" if mailto else "")},
     )
     response.raise_for_status()
     work = response.json().get("message", {})
@@ -797,3 +822,728 @@ if __name__ == "__main__":
     display_results(
         ranked_papers
     )
+
+_DISC_CUE_RE = re.compile(
+    r"\b(?:propos\w*|method\w*|model\w*|dataset\w*|achiev\w*|accuracy|precision|recall|"
+    r"f1|auc|compar\w*|result\w*|evaluat\w*|approach|framework|architect\w*|fine[- ]tun\w*|"
+    r"outperform\w*|score\w*)\b|%",
+    re.IGNORECASE,
+)
+
+
+def classify_record_type(paper):
+    """Heuristic source/venue tag from DOI/URL metadata for literature screening."""
+    doi = str((paper or {}).get("doi") or "").lower()
+    url = str((paper or {}).get("url") or "").lower()
+    blob = f"{doi} {url}"
+    if "10.21203/" in blob or "researchsquare" in blob:
+        return {"label": "Preprint (Research Square)", "is_preprint": True, "is_book": False, "is_low_priority": False}
+    if "10.2139/ssrn" in blob or "ssrn." in blob:
+        return {"label": "Preprint (SSRN)", "is_preprint": True, "is_book": False, "is_low_priority": False}
+    if "10.48550/arxiv" in blob or "arxiv.org" in blob:
+        return {"label": "Preprint (arXiv)", "is_preprint": True, "is_book": False, "is_low_priority": False}
+    if any(k in blob for k in ("10.1101/", "10.20944/preprints", "10.31219/")):
+        return {"label": "Preprint", "is_preprint": True, "is_book": False, "is_low_priority": False}
+    if re.search(r"10\.\d+/97[89]", doi):
+        return {"label": "Book (ISBN DOI)", "is_preprint": False, "is_book": True, "is_low_priority": False}
+    if "ijsrem" in blob:
+        return {"label": "IJSREM (verify indexing)", "is_preprint": False, "is_book": False, "is_low_priority": True}
+    for prefix, label in (
+        ("10.1109/", "IEEE"), ("10.3390/", "MDPI"), ("10.1007/", "Springer"),
+        ("10.1145/", "ACM"), ("10.1016/", "Elsevier"), ("10.1002/", "Wiley"),
+        ("10.1080/", "Taylor & Francis"), ("10.1038/", "Nature"),
+    ):
+        if prefix in doi:
+            return {"label": label, "is_preprint": False, "is_book": False, "is_low_priority": False}
+    return {"label": "Scholarly record", "is_preprint": False, "is_book": False, "is_low_priority": False}
+
+
+def _norm_doi_url(doi):
+    val = str(doi or "").strip()
+    if not val:
+        return ""
+    return val if val.startswith("http") else (f"https://doi.org/{val}" if val.startswith("10.") else val)
+
+
+_PEER_VENUE_LABELS = {
+    "IEEE", "MDPI", "Springer", "ACM", "Elsevier", "Wiley", "Taylor & Francis", "Nature"
+}
+_NOISY_BG_RE = re.compile(
+    r"\b(?:sensity|obscene|extortion|blackmail\w*|ceo|243,000|victims?)\b",
+    re.IGNORECASE,
+)
+_TIER_RANK = {"High": 3, "Medium": 2, "Low": 1}
+
+_FAST_FIELD_PATTERNS = {
+    "Problem": re.compile(
+        r"\b(?:problem|threat|serious problems?|misuse|cybercrimes?|identity (?:theft|fraud)|"
+        r"misinformation|doubts?|havoc|negative impact|fraudu?lent|cannot capture|"
+        r"no consistent method|elud\w*|dodge|arms race|big challenge|significant concern|"
+        r"manipulation|blackmail\w*|indistinguishable|error|hallucinat\w*|unreliable)\b",
+        re.IGNORECASE,
+    ),
+    "Objectives": re.compile(
+        r"\b(?:aim|objective|purpose|primary aim|this (?:study|paper|research|work) "
+        r"(?:aims|presents|proposes|focuses|investigates|conducts|evaluates)|"
+        r"we (?:propose|aim|present|focus|compare|investigate)|"
+        r"is proposed|motivated by this|in order to evaluate|to overcome this)\b",
+        re.IGNORECASE,
+    ),
+    "Methodology": re.compile(
+        r"\b(?:method\w*|approach|framework|architect\w*|fine[- ]tun\w*|transfer learning|"
+        r"hybrid|convolutional|cnn|d-cnn|vit|vision transformer|yolo\w*|resnet|inception|"
+        r"densenet|vgg\w*|mobilenet\w*|xception|nas-net|lstm|optimizer|adam|"
+        r"binary[- ]cross entropy|binary classification|re-scaled|compare and contrast|"
+        r"comparative analysis|two approaches|custom cnn|pipeline|algorithm|encoder|"
+        r"decoder|transformer|retrieval|rag|rerank\w*|embedding\w*)\b",
+        re.IGNORECASE,
+    ),
+    "Datasets": re.compile(
+        r"\b(?:dataset\w*|faceforensics|kaggle|attgan|gdwct|stylegan\w*|stargan\w*|"
+        r"benchmark\w*|corpus|test set|evaluation set|reconstruction challenge)\b|"
+        r"\b\d[\d,\s]*\s*(?:images|deepfake images|real images|videos|frames|samples|documents|papers)\b",
+        re.IGNORECASE,
+    ),
+    "Metrics / Findings": re.compile(
+        r"\b(?:accuracy|precision|recall|f1[- ]?score\w*|auc|roc|mrr|ndcg|faithfulness|"
+        r"hit rate|achiev\w*|yields|scores?|outperform\w*|result(?:s)? show\w*|"
+        r"we find|we found|high accuracy|fast convergence|improve\w*)\b|%",
+        re.IGNORECASE,
+    ),
+    "Limitations / Gaps": re.compile(
+        r"\b(?:limitation\w*|challenge\w*|however|nevertheless|cannot capture|no consistent|"
+        r"room for improvement|further investigation|future (?:work|research|direction\w*|stud\w*)|"
+        r"arms race|dodge|elud\w*|significant concern|warrants? further|underexplored|"
+        r"remains? un(?:clear|explored|solved)|lack of|little research|few studies|"
+        r"unable to|fail(?:s|ed)? to|insufficient|large dataset)\b",
+        re.IGNORECASE,
+    ),
+}
+
+_GAP_INDICATOR_RE = re.compile(
+    r"\b(?:challenge\w*|limitation\w*|difficult\w*|uncertain|remain\w*|lack\w*|future|"
+    r"problem\w*|issue\w*|need\w*|no consistent|room for improvement|cannot|"
+    r"elud\w*|dodge|arms race|further investigation|warrants? further|large dataset|"
+    r"reasonable sized|different|vary|inconsistent|unseen|fail\w*|unable|gap\w*)\b",
+    re.IGNORECASE,
+)
+
+_GAP_THEMES = {
+    "Cross-dataset / generator generalization": re.compile(
+        r"\b(?:generaliz\w*|no consistent|unseen|cross[- ]dataset|stylegan2?|"
+        r"various categories|multiple sources|arms race|elud\w*|dodge)\b",
+        re.IGNORECASE,
+    ),
+    "Temporal / inter-frame and multimodal coverage": re.compile(
+        r"\b(?:inter[- ]frame|temporal|video\w*|audio|voice|multimodal|media streams?)\b",
+        re.IGNORECASE,
+    ),
+    "Evaluation benchmarks and metric consistency": re.compile(
+        r"\b(?:benchmark\w*|evaluation|metric\w*|standardiz\w*|compar\w*|faithfulness)\b",
+        re.IGNORECASE,
+    ),
+    "Dataset scale and training dependency": re.compile(
+        r"\b(?:large dataset|reasonable sized|data scarcity|training data|fast convergence)\b",
+        re.IGNORECASE,
+    ),
+    "Adversarial robustness, noise and evasion": re.compile(
+        r"\b(?:arms race|dodge|elud\w*|robust\w*|noise|noisy|subtle|adversarial|indistinguishable)\b",
+        re.IGNORECASE,
+    ),
+    "Security, privacy and real-world misuse": re.compile(
+        r"\b(?:security|privacy|cybercrime\w*|identity (?:theft|fraud)|misinformation|"
+        r"fraud|blackmail\w*|digital forensics|prompt injection|data leakage)\b",
+        re.IGNORECASE,
+    ),
+}
+
+
+def compute_priority_info(paper, max_relevance=0):
+    """Metadata priority aid (0-22) for screening; not a peer-review quality rating."""
+    meta = classify_record_type(paper)
+    has_abs = bool(clean_discovery_abstract((paper or {}).get("abstract")))
+    has_pdf = str((paper or {}).get("pdf_url") or "").startswith("http")
+    rel = float((paper or {}).get("relevance_score") or 0)
+    if max_relevance and max_relevance > 0:
+        rel_pts = round(10 * min(1.0, rel / float(max_relevance)))
+    else:
+        rel_pts = 5 if rel > 0 else 0
+    abs_pts = 6 if has_abs else 0
+    if meta["label"] in _PEER_VENUE_LABELS:
+        venue_pts = 4
+    elif meta["label"] == "Scholarly record":
+        venue_pts = 2
+    else:
+        venue_pts = 0
+    pdf_pts = 2 if has_pdf else 0
+    total = rel_pts + abs_pts + venue_pts + pdf_pts
+
+    restricted = meta["is_preprint"] or meta["is_book"] or meta["is_low_priority"]
+    if has_abs and not restricted and total >= 18:
+        tier = "High"
+    elif total >= 12:
+        tier = "Medium"
+    else:
+        tier = "Low"
+
+    reasons = []
+    reasons.append("indexed abstract" if has_abs else "no abstract")
+    reasons.append(meta["label"])
+    if has_pdf:
+        reasons.append("PDF URL")
+    return {
+        "priority_score": total,
+        "priority_tier": tier,
+        "priority_rank": _TIER_RANK[tier],
+        "priority_reason": ", ".join(reasons),
+    }
+
+
+def sort_papers_by_priority(papers):
+    """Return a shallow-copied list sorted High -> Medium -> Low priority."""
+    items = [dict(x) for x in (papers or [])]
+    if not items:
+        return []
+    max_rel = max(float(x.get("relevance_score") or 0) for x in items)
+
+    def _year_num(val):
+        try:
+            return int(val or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    enriched = []
+    for x in items:
+        info = compute_priority_info(x, max_relevance=max_rel)
+        x.update(info)
+        enriched.append(x)
+
+    enriched.sort(
+        key=lambda x: (
+            x.get("priority_rank", 1),
+            x.get("priority_score", 0),
+            float(x.get("relevance_score") or 0),
+            _year_num(x.get("year")),
+        ),
+        reverse=True,
+    )
+    return enriched
+
+
+def _split_abstract_sentences(text):
+    clean = clean_discovery_abstract(text)
+    if not clean:
+        return []
+    raw = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", clean)
+    return [
+        s.strip() for s in raw
+        if len(s.strip()) >= 25 and not s.strip().lower().startswith("keywords")
+    ]
+
+
+def extract_abstract_excerpt(abstract, max_chars=220):
+    """Copy method/metric/result sentences directly from a cleaned abstract."""
+    sents = _split_abstract_sentences(abstract)
+    if not sents:
+        return "No indexed abstract returned"
+    hits = [
+        s for s in sents
+        if _DISC_CUE_RE.search(s) and not _NOISY_BG_RE.search(s)
+    ]
+    picked = " ".join(hits[:2]) if hits else sents[0]
+    if len(picked) <= max_chars:
+        return picked
+    return picked[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;:") + "..."
+
+
+def build_discovery_rows(papers):
+    """Normalize discovered records into priority-aware literature table rows."""
+    items = list(papers or [])
+    max_rel = max((float(p.get("relevance_score") or 0) for p in items), default=0)
+    rows = []
+    for idx, paper in enumerate(items, start=1):
+        meta = classify_record_type(paper)
+        pr = compute_priority_info(paper, max_relevance=max_rel)
+        clean_abs = clean_discovery_abstract(paper.get("abstract"))
+        rows.append({
+            "index": idx,
+            "title": str(paper.get("title") or "Untitled").strip(),
+            "authors": str(paper.get("authors") or "Not provided").strip(),
+            "year": str(paper.get("year") or "Not provided").strip(),
+            "source": str(paper.get("source_database") or "Scholarly index").strip(),
+            "record_type": meta["label"],
+            "is_preprint": meta["is_preprint"],
+            "is_book": meta["is_book"],
+            "is_low_priority": meta["is_low_priority"],
+            "priority_tier": pr["priority_tier"],
+            "priority_score": pr["priority_score"],
+            "priority_rank": pr["priority_rank"],
+            "priority_reason": pr["priority_reason"],
+            "abstract_status": "Indexed" if clean_abs else "Missing",
+            "excerpt": extract_abstract_excerpt(clean_abs),
+            "clean_abstract": clean_abs,
+            "doi": _norm_doi_url(paper.get("doi")),
+            "url": str(paper.get("url") or "").strip(),
+            "pdf_url": str(paper.get("pdf_url") or "").strip(),
+        })
+    return rows
+
+
+def build_discovery_csv_bytes(papers):
+    """Serialize discovered literature rows as Excel-friendly UTF-8-SIG CSV."""
+    import csv
+    import io
+
+    cols = [
+        "#", "Priority", "Priority Score", "Title", "Authors", "Year", "Source",
+        "Type", "Abstract Status", "Reported Excerpt (from abstract)",
+        "DOI", "Record URL", "PDF URL", "Cleaned Abstract",
+    ]
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=cols)
+    w.writeheader()
+    for r in build_discovery_rows(papers):
+        w.writerow({
+            "#": r["index"],
+            "Priority": r["priority_tier"],
+            "Priority Score": f"{r['priority_score']}/22",
+            "Title": r["title"],
+            "Authors": r["authors"],
+            "Year": r["year"],
+            "Source": r["source"],
+            "Type": r["record_type"],
+            "Abstract Status": r["abstract_status"],
+            "Reported Excerpt (from abstract)": r["excerpt"],
+            "DOI": r["doi"] or "Not provided",
+            "Record URL": r["url"] or "Not provided",
+            "PDF URL": r["pdf_url"] or "Not provided",
+            "Cleaned Abstract": r["clean_abstract"] or "No indexed abstract returned",
+        })
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def build_discovery_markdown(topic, papers):
+    """Build a Markdown literature table plus cleaned abstract cards."""
+    from datetime import datetime, timezone
+
+    def _cell(val):
+        return str(val or "").replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+
+    rows = build_discovery_rows(papers)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    n_high = sum(r["priority_tier"] == "High" for r in rows)
+    n_abs = sum(r["abstract_status"] == "Indexed" for r in rows)
+    n_pdf = sum(bool(r["pdf_url"]) for r in rows)
+    out = [
+        f"# Literature Discovery Table: {topic or 'Untitled topic'}",
+        "",
+        f"- **Generated:** {stamp}",
+        f"- **Records:** {len(rows)} ({n_high} High priority, {n_abs} with abstract, {n_pdf} with PDF URL)",
+        "- **Scope:** Discovered metadata and indexed abstracts only (OpenAlex / Crossref); Priority is a metadata screening aid, not a peer-review quality rating.",
+        "",
+        "| # | Priority | Title | Authors | Year | Source | Type | Abstract | Reported Excerpt | DOI | PDF URL |",
+        "| ---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for r in rows:
+        doi_md = f"[DOI]({r['doi']})" if r["doi"].startswith("http") else _cell(r["doi"] or "Not provided")
+        pdf_md = f"[PDF]({r['pdf_url']})" if r["pdf_url"].startswith("http") else "No"
+        out.append(
+            f"| {r['index']} | {r['priority_tier']} ({r['priority_score']}/22) "
+            f"| {_cell(r['title'])} | {_cell(r['authors'])} | {_cell(r['year'])} "
+            f"| {_cell(r['source'])} | {_cell(r['record_type'])} | {r['abstract_status']} "
+            f"| {_cell(r['excerpt'])} | {doi_md} | {pdf_md} |"
+        )
+    out.extend(["", "## Detailed Metadata & Indexed Abstracts", ""])
+    for r in rows:
+        out.extend([
+            f"### {r['index']}. {r['title']}",
+            f"- **Priority:** {r['priority_tier']} ({r['priority_score']}/22 - {r['priority_reason']})",
+            f"- **Authors:** {r['authors']}",
+            f"- **Year:** {r['year']} | **Source:** {r['source']} | **Type:** {r['record_type']}",
+            f"- **DOI:** {r['doi'] or 'Not provided'}",
+            f"- **PDF URL:** {r['pdf_url'] or 'Not provided'}",
+            f"- **Indexed abstract:** {r['clean_abstract'] or 'No indexed abstract returned.'}",
+            "",
+        ])
+    return "\n".join(out)
+
+
+def _pick_fast_field(sents, field_name, used_idxs=None, max_sents=2):
+    if not sents:
+        return [], "Not available (no indexed abstract)"
+    pat = _FAST_FIELD_PATTERNS[field_name]
+    cands = []
+    for i, s in enumerate(sents):
+        if field_name == "Metrics / Findings" and _NOISY_BG_RE.search(s):
+            continue
+        hits = len(pat.findall(s))
+        if not hits:
+            continue
+        bonus = 0.0
+        penalty = 0.0
+        if used_idxs and i in used_idxs and field_name == "Methodology":
+            penalty += 1.5
+        if field_name == "Metrics / Findings" and re.search(r"\d+(?:\.\d+)?\s*%|\b0\.\d+", s):
+            bonus += 2.0
+        elif field_name == "Methodology":
+            if re.search(
+                r"\b(?:we implement|we train|we follow|is fine[- ]tuned|fine[- ]tuned|"
+                r"hybrid|vit|yolov\d|d-cnn|vgg16|mobilenet|resnet|custom cnn|adam|"
+                r"binary classification|re-scaled)\b",
+                s, re.IGNORECASE,
+            ):
+                bonus += 2.0
+            if re.search(r"\b(?:warrants? further|in line with prior)\b", s, re.IGNORECASE):
+                penalty += 1.0
+        cands.append((hits + bonus - penalty, -i, i, s))
+    if not cands:
+        return [], "Not reported in abstract"
+    cands.sort(reverse=True)
+    chosen = sorted(cands[:max_sents], key=lambda x: x[2])
+    return [x[2] for x in chosen], " ".join(x[3] for x in chosen)
+
+
+def extract_fast_abstract_analysis(papers, topic="", question=""):
+    """Extract Problem, Objectives, Methodology, Datasets, Metrics & Gaps from abstracts."""
+    from src.research_workflow import (
+        AUTHOR_FUTURE_DIRECTION,
+        EXPLICIT_GAP,
+        paper_id_for_record,
+        verify_paper_metadata,
+    )
+
+    sorted_input = sort_papers_by_priority(papers)
+    max_rel = max((float(p.get("relevance_score") or 0) for p in sorted_input), default=0)
+
+    papers_out = []
+    chunks = []
+    paper_rows = []
+    comparison_rows = []
+    explicit_gaps = []
+    future_directions = []
+    theme_matches = {name: {} for name in _GAP_THEMES}
+    errors = []
+
+    field_map_to_comp = (
+        ("Objectives", "Objectives"),
+        ("Methodology", "Methodology"),
+        ("Datasets", "Datasets"),
+        ("Metrics / Findings", "Evaluation metrics"),
+        ("Metrics / Findings", "Findings"),
+        ("Limitations / Gaps", "Limitations"),
+    )
+
+    for idx, p in enumerate(sorted_input, start=1):
+        pid = paper_id_for_record(p)
+        meta = classify_record_type(p)
+        pr = compute_priority_info(p, max_relevance=max_rel)
+        clean_abs = clean_discovery_abstract(p.get("abstract"))
+        sents = _split_abstract_sentences(clean_abs)
+        status = "abstract_only" if clean_abs else "unavailable"
+        err_msg = "" if clean_abs else "No indexed abstract was returned by the scholarly index."
+
+        rec = dict(p)
+        rec.update({
+            "paper_id": pid,
+            "title": str(p.get("title") or "Untitled").strip(),
+            "abstract": clean_abs,
+            "content_status": status,
+            "content_error": err_msg,
+        })
+        papers_out.append(rec)
+
+        chunk = None
+        if clean_abs:
+            chunk = {
+                "paper_id": pid,
+                "page": 0,
+                "text": clean_abs,
+                "citation": f"[{pid}, abstract]",
+                "title": rec["title"],
+                "content_status": "abstract_only",
+            }
+            chunks.append(chunk)
+        else:
+            errors.append(f"{rec['title']}: no indexed abstract available (skipped from text extraction).")
+
+        p_idxs, problem_txt = _pick_fast_field(sents, "Problem", max_sents=1)
+        o_idxs, obj_txt = _pick_fast_field(sents, "Objectives", max_sents=1)
+        m_idxs, meth_txt = _pick_fast_field(sents, "Methodology", used_idxs=set(o_idxs), max_sents=1)
+        d_idxs, data_txt = _pick_fast_field(sents, "Datasets", max_sents=1)
+        f_idxs, metrics_txt = _pick_fast_field(sents, "Metrics / Findings", max_sents=1)
+        l_idxs, lim_txt = _pick_fast_field(sents, "Limitations / Gaps", max_sents=1)
+
+        row = {
+            "index": idx,
+            "paper_id": pid,
+            "title": rec["title"],
+            "authors": str(p.get("authors") or "Not provided").strip(),
+            "year": str(p.get("year") or "Not provided").strip(),
+            "source": str(p.get("source_database") or "Scholarly index").strip(),
+            "record_type": meta["label"],
+            "priority_tier": pr["priority_tier"],
+            "priority_score": pr["priority_score"],
+            "doi": _norm_doi_url(p.get("doi")),
+            "pdf_url": str(p.get("pdf_url") or "").strip(),
+            "abstract_status": "Indexed" if clean_abs else "Missing",
+            "Problem": problem_txt,
+            "Objectives": obj_txt,
+            "Methodology": meth_txt,
+            "Datasets": data_txt,
+            "Metrics / Findings": metrics_txt,
+            "Limitations / Gaps": lim_txt,
+            "clean_abstract": clean_abs,
+        }
+        paper_rows.append(row)
+
+        comp = {
+            "paper_id": pid,
+            "title": rec["title"],
+            "content_type": status,
+            "Objectives": [],
+            "Methodology": [],
+            "Models": [],
+            "Datasets": [],
+            "Evaluation metrics": [],
+            "Findings": [],
+            "Limitations": [],
+        }
+        if chunk is not None:
+            cite = f"[{pid}, abstract]"
+            picked_map = {
+                "Objectives": o_idxs,
+                "Methodology": m_idxs,
+                "Datasets": d_idxs,
+                "Metrics / Findings": f_idxs,
+                "Limitations / Gaps": l_idxs,
+            }
+            for src_key, dst_key in field_map_to_comp:
+                for si in picked_map[src_key]:
+                    comp[dst_key].append({
+                        "quote": sents[si],
+                        "citation": cite,
+                        "evidence": chunk,
+                    })
+            for si in m_idxs:
+                comp["Models"].append({
+                    "quote": sents[si],
+                    "citation": cite,
+                    "evidence": chunk,
+                })
+            for s in sents:
+                if AUTHOR_FUTURE_DIRECTION.search(s):
+                    future_directions.append({
+                        "quote": s,
+                        "evidence": chunk,
+                        "citation": cite,
+                        "label": "Author-stated future direction phrase in abstract; verify full paper.",
+                    })
+                if EXPLICIT_GAP.search(s):
+                    explicit_gaps.append({
+                        "quote": s,
+                        "evidence": chunk,
+                        "citation": cite,
+                        "label": "Explicit gap phrase in abstract; verify full paper.",
+                    })
+                if _GAP_INDICATOR_RE.search(s):
+                    for theme_name, theme_re in _GAP_THEMES.items():
+                        if theme_re.search(s):
+                            theme_matches[theme_name].setdefault(
+                                pid, {"citation": cite, "quote": s, "evidence": chunk}
+                            )
+        comparison_rows.append(comp)
+
+    inferred = []
+    synthesized_gaps = []
+    for theme_name, src_map in theme_matches.items():
+        if len(src_map) >= 2:
+            keys = sorted(src_map)
+            inferred.append({
+                "theme": theme_name,
+                "label": "Recurring challenge inferred from selected abstracts; full-text verification required",
+                "sources": [src_map[k]["evidence"] for k in keys],
+                "citation": " ".join(src_map[k]["citation"] for k in keys),
+            })
+            synthesized_gaps.append({
+                "theme": theme_name,
+                "kind": "Recurring challenge",
+                "count": len(keys),
+                "total": sum(r["abstract_status"] == "Indexed" for r in paper_rows),
+                "citations": ", ".join(src_map[k]["citation"] for k in keys),
+                "evidence": src_map[keys[0]]["quote"],
+            })
+
+    indexed_rows = [r for r in paper_rows if r["abstract_status"] == "Indexed"]
+    n_idx = len(indexed_rows)
+    if n_idx >= 2:
+        no_metrics = [r for r in indexed_rows if r["Metrics / Findings"] == "Not reported in abstract"]
+        if no_metrics:
+            synthesized_gaps.append({
+                "theme": "Incomplete metric reporting in abstracts",
+                "kind": "Reporting gap",
+                "count": len(no_metrics),
+                "total": n_idx,
+                "citations": ", ".join(f"[{r['paper_id']}, abstract]" for r in no_metrics),
+                "evidence": "These indexed abstracts omit quantitative evaluation scores; inspect full papers.",
+            })
+        no_datasets = [r for r in indexed_rows if r["Datasets"] == "Not reported in abstract"]
+        if no_datasets:
+            synthesized_gaps.append({
+                "theme": "Dataset details omitted from abstracts",
+                "kind": "Reporting gap",
+                "count": len(no_datasets),
+                "total": n_idx,
+                "citations": ", ".join(f"[{r['paper_id']}, abstract]" for r in no_datasets),
+                "evidence": "These indexed abstracts omit dataset names or sample counts; inspect full papers.",
+            })
+        missing_prf = [
+            r for r in indexed_rows
+            if r["Metrics / Findings"] != "Not reported in abstract"
+            and not re.search(r"\b(?:precision|recall|f1|auc|roc)\b", r["clean_abstract"], re.IGNORECASE)
+        ]
+        if missing_prf:
+            synthesized_gaps.append({
+                "theme": "Multi-metric comparison gap (missing P/R/F1/AUC)",
+                "kind": "Benchmarking gap",
+                "count": len(missing_prf),
+                "total": n_idx,
+                "citations": ", ".join(f"[{r['paper_id']}, abstract]" for r in missing_prf),
+                "evidence": "Reported results omit precision/recall/F1/AUC in the abstract, limiting head-to-head comparison.",
+            })
+
+    evidence = []
+    answer_lines = []
+    for r in indexed_rows[:10]:
+        cite = f"[{r['paper_id']}, abstract]"
+        snippet = r["Metrics / Findings"] if r["Metrics / Findings"] != "Not reported in abstract" else r["Objectives"]
+        if snippet in ("Not reported in abstract", "Not available (no indexed abstract)"):
+            snippet = extract_abstract_excerpt(r["clean_abstract"], max_chars=240)
+        evidence.append({
+            "paper_id": r["paper_id"],
+            "page": 0,
+            "text": r["clean_abstract"],
+            "citation": cite,
+            "title": r["title"],
+            "content_status": "abstract_only",
+        })
+        answer_lines.append(f"- **{r['title']} ({r['year']}):** {snippet} {cite}")
+
+    answer_text = (
+        "\n".join(answer_lines)
+        if answer_lines
+        else "No indexed abstracts were available among the selected papers."
+    )
+    gaps_dict = {
+        "explicit_gaps": explicit_gaps,
+        "future_directions": future_directions,
+        "inferred_opportunities": inferred,
+    }
+    return {
+        "topic": topic,
+        "question": question,
+        "mode": "fast_abstract",
+        "papers": papers_out,
+        "chunks": chunks,
+        "evidence": evidence,
+        "answer": answer_text,
+        "answer_support": {
+            "status": "citations resolve to selected abstracts (fast extraction)",
+            "reason": f"Extracted verbatim sentences from {n_idx} indexed abstracts without downloading full PDFs or loading local LLM/reranker models.",
+        },
+        "answer_grounded": False,
+        "comparison": comparison_rows,
+        "gaps": gaps_dict,
+        "metadata_checks": verify_paper_metadata(papers_out),
+        "errors": errors,
+        "paper_rows": paper_rows,
+        "synthesized_gaps": synthesized_gaps,
+        "indexed_count": n_idx,
+        "missing_count": len(paper_rows) - n_idx,
+    }
+
+
+def build_fast_analysis_csv_bytes(fast_data):
+    """Export selected-paper Problem/Objectives/Methodology/Gaps table as CSV."""
+    import csv
+    import io
+
+    cols = [
+        "#", "Priority", "Title", "Authors", "Year", "Source", "Type",
+        "Abstract Status", "Problem", "Objectives", "Methodology",
+        "Datasets", "Metrics / Findings", "Limitations / Gaps", "DOI", "PDF URL",
+    ]
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=cols)
+    w.writeheader()
+    for r in (fast_data or {}).get("paper_rows", []):
+        w.writerow({
+            "#": r["index"],
+            "Priority": f"{r['priority_tier']} ({r['priority_score']}/22)",
+            "Title": r["title"],
+            "Authors": r["authors"],
+            "Year": r["year"],
+            "Source": r["source"],
+            "Type": r["record_type"],
+            "Abstract Status": r["abstract_status"],
+            "Problem": r["Problem"],
+            "Objectives": r["Objectives"],
+            "Methodology": r["Methodology"],
+            "Datasets": r["Datasets"],
+            "Metrics / Findings": r["Metrics / Findings"],
+            "Limitations / Gaps": r["Limitations / Gaps"],
+            "DOI": r["doi"] or "Not provided",
+            "PDF URL": r["pdf_url"] or "Not provided",
+        })
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def build_fast_analysis_markdown(topic, fast_data):
+    """Export selected-paper structured analysis and synthesized gaps as Markdown."""
+    from datetime import datetime, timezone
+
+    def _cell(val):
+        return str(val or "").replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+
+    rows = (fast_data or {}).get("paper_rows", [])
+    sgaps = (fast_data or {}).get("synthesized_gaps", [])
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    out = [
+        f"# Selected-Paper Research Analysis: {topic or 'Untitled topic'}",
+        "",
+        f"- **Generated:** {stamp}",
+        f"- **Selected papers:** {len(rows)} ({fast_data.get('indexed_count', 0)} with indexed abstract, {fast_data.get('missing_count', 0)} missing abstract)",
+        "- **Scope:** Fast abstract-based extraction (preliminary screening); verify final manuscript claims against full-text PDFs.",
+        "",
+        "## Structured Comparison (Problem, Objectives, Methodology, Gaps)",
+        "",
+        "| # | Priority | Paper (Year) | Problem | Objectives | Methodology | Datasets | Metrics / Findings | Limitations / Gaps | DOI |",
+        "| ---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for r in rows:
+        doi_md = f"[DOI]({r['doi']})" if r["doi"].startswith("http") else "Not provided"
+        out.append(
+            f"| {r['index']} | {r['priority_tier']} ({r['priority_score']}/22) "
+            f"| {_cell(r['title'])} ({_cell(r['year'])}) | {_cell(r['Problem'])} "
+            f"| {_cell(r['Objectives'])} | {_cell(r['Methodology'])} | {_cell(r['Datasets'])} "
+            f"| {_cell(r['Metrics / Findings'])} | {_cell(r['Limitations / Gaps'])} | {doi_md} |"
+        )
+    out.extend(["", "## Synthesized Research Gaps", ""])
+    if sgaps:
+        for g in sgaps:
+            out.append(
+                f"- **{g['theme']}** ({g['kind']}, {g['count']}/{g['total']} indexed papers): "
+                f"{g['evidence']} ? *{g['citations']}*"
+            )
+    else:
+        out.append("- No recurring gap pattern met the multi-paper threshold across these abstracts.")
+    exp_gaps = ((fast_data or {}).get("gaps") or {}).get("explicit_gaps", [])
+    if exp_gaps:
+        out.extend(["", "### Explicit Gap Phrases in Abstracts", ""])
+        for eg in exp_gaps:
+            out.append(f"- {eg['quote']} {eg['citation']}")
+    fut_dirs = ((fast_data or {}).get("gaps") or {}).get("future_directions", [])
+    if fut_dirs:
+        out.extend(["", "### Author-Stated Future Directions in Abstracts", ""])
+        for fd in fut_dirs:
+            out.append(f"- {fd['quote']} {fd['citation']}")
+    return "\n".join(out)
