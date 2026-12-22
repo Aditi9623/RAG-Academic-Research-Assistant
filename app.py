@@ -113,6 +113,208 @@ st.markdown(
         [data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 0; }
         [data-testid="stTabs"] button[data-baseweb="tab"] { padding: .55rem .5rem; font-size: .88rem; }
     }
+    
+    /* === Dark Theme Upgrade (in-place UX polish) === */
+    :root {
+        --research-paper: #0b1120;
+        --research-card: #131c31;
+        --research-ink: #e2e8f0;
+        --research-muted: #94a3b8;
+        --research-navy: #f1f5f9;
+        --research-teal: #2dd4bf;
+        --research-border: #24324a;
+    }
+    html, body, [data-testid="stAppViewContainer"], .stApp {
+        background: #0b1120 !important;
+        color: #e2e8f0 !important;
+    }
+    [data-testid="stHeader"] {
+        background: rgba(11, 17, 32, 0.92) !important;
+        border-bottom: 1px solid #1e293b !important;
+        backdrop-filter: blur(8px);
+    }
+    [data-testid="stSidebar"], [data-testid="stSidebar"] > div:first-child {
+        background: #0f172a !important;
+        border-right: 1px solid #1e293b !important;
+        color: #e2e8f0 !important;
+    }
+    [data-testid="stSidebar"] * { color: #cbd5e1; }
+    [data-testid="stSidebar"] h1,
+    [data-testid="stSidebar"] h2,
+    [data-testid="stSidebar"] h3,
+    [data-testid="stSidebar"] strong { color: #f8fafc !important; }
+    [data-testid="stTabs"] [data-baseweb="tab-list"] {
+        gap: 0.35rem;
+        border-bottom: 1px solid #1e293b;
+        padding-bottom: 0.15rem;
+    }
+    [data-testid="stTabs"] [data-baseweb="tab"] {
+        color: #94a3b8 !important;
+        background: transparent !important;
+        border-radius: 0.45rem 0.45rem 0 0;
+        padding: 0.5rem 0.85rem;
+        font-weight: 500;
+    }
+    [data-testid="stTabs"] [aria-selected="true"] {
+        color: #2dd4bf !important;
+        background: rgba(20, 184, 166, 0.10) !important;
+        font-weight: 600;
+    }
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+        background-color: #14b8a6 !important;
+        height: 2.5px !important;
+    }
+    [data-testid="stTabs"] [data-baseweb="tab-border"] {
+        background-color: #1e293b !important;
+    }
+    div.stButton > button,
+    div.stDownloadButton > button {
+        color: #e2e8f0 !important;
+        background: #131c31 !important;
+        border: 1px solid #2d3f5e !important;
+        border-radius: 0.5rem !important;
+        transition: background-color .15s ease, border-color .15s ease;
+    }
+    div.stButton > button:hover,
+    div.stDownloadButton > button:hover {
+        border-color: #14b8a6 !important;
+        color: #2dd4bf !important;
+        background: #16243d !important;
+    }
+    div.stButton > button[kind="primary"] {
+        background: #0f766e !important;
+        border-color: #14b8a6 !important;
+        color: #ffffff !important;
+        font-weight: 600 !important;
+    }
+    div.stButton > button[kind="primary"]:hover {
+        background: #0d9488 !important;
+        border-color: #2dd4bf !important;
+        color: #ffffff !important;
+    }
+    [data-testid="stMetric"] {
+        background: #131c31 !important;
+        border: 1px solid #24324a !important;
+        border-radius: 0.65rem !important;
+        padding: 0.75rem 1rem !important;
+        box-shadow: 0 4px 14px rgba(2, 6, 23, 0.35) !important;
+    }
+    [data-testid="stMetricLabel"] * { color: #94a3b8 !important; }
+    [data-testid="stMetricValue"] * { color: #f8fafc !important; }
+    [data-testid="stExpander"] {
+        background: #131c31 !important;
+        border: 1px solid #24324a !important;
+        border-radius: 0.65rem !important;
+    }
+    [data-testid="stExpander"] summary { color: #e2e8f0 !important; }
+    [data-testid="stDataFrame"] {
+        background: #131c31 !important;
+        border: 1px solid #24324a !important;
+        border-radius: 0.6rem !important;
+    }
+    [data-testid="stTextInput"] input,
+    [data-testid="stTextArea"] textarea,
+    [data-baseweb="select"] > div,
+    [data-baseweb="input"] {
+        background-color: #131c31 !important;
+        color: #e2e8f0 !important;
+        border-color: #2d3f5e !important;
+        border-radius: 0.5rem !important;
+    }
+    [data-baseweb="tag"] {
+        background-color: #0f766e !important;
+        color: #f8fafc !important;
+    }
+    [data-testid="stFileUploader"] {
+        background: #131c31 !important;
+        border: 1px dashed #38bdf8 !important;
+        border-radius: 0.65rem !important;
+        padding: 0.55rem !important;
+    }
+    [data-testid="stFileUploader"] section {
+        background: #0f172a !important;
+    }
+    .evidence-box {
+        background: #131c31 !important;
+        border: 1px solid #24324a !important;
+        border-radius: 0.65rem !important;
+        color: #e2e8f0 !important;
+    }
+    .lit-hero-bar {
+        background: linear-gradient(135deg, #131c31 0%, #16243d 100%);
+        border: 1px solid #24324a;
+        border-left: 4px solid #14b8a6;
+        border-radius: 0.65rem;
+        padding: 0.85rem 1.1rem;
+        margin: 0.4rem 0 0.8rem 0;
+        color: #e2e8f0;
+    }
+    .lit-hero-bar .lit-title {
+        font-size: 0.98rem;
+        font-weight: 600;
+        color: #f8fafc;
+        margin-bottom: 0.2rem;
+    }
+    .lit-hero-bar .lit-sub {
+        font-size: 0.84rem;
+        color: #94a3b8;
+    }
+    .gap-card {
+        background: #131c31;
+        border: 1px solid #24324a;
+        border-left: 3.5px solid #14b8a6;
+        border-radius: 0.6rem;
+        padding: 0.78rem 1rem;
+        margin-bottom: 0.65rem;
+        color: #e2e8f0;
+    }
+    .gap-card.gap-reporting { border-left-color: #f59e0b; }
+    .gap-card.gap-explicit { border-left-color: #38bdf8; }
+    .gap-card-head {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        align-items: center;
+        margin-bottom: 0.35rem;
+    }
+    .gap-card-title {
+        font-weight: 600;
+        color: #f8fafc;
+        font-size: 0.94rem;
+    }
+    .gap-pill {
+        font-size: 0.74rem;
+        padding: 0.12rem 0.5rem;
+        border-radius: 999px;
+        background: rgba(20, 184, 166, 0.16);
+        color: #5eead4;
+        border: 1px solid rgba(45, 212, 191, 0.35);
+    }
+    .gap-pill.amber {
+        background: rgba(245, 158, 11, 0.14);
+        color: #fcd34d;
+        border-color: rgba(245, 158, 11, 0.35);
+    }
+    .gap-pill.sky {
+        background: rgba(56, 189, 248, 0.14);
+        color: #7dd3fc;
+        border-color: rgba(56, 189, 248, 0.35);
+    }
+    .gap-card-body {
+        font-size: 0.87rem;
+        color: #cbd5e1;
+        line-height: 1.48;
+    }
+    .gap-card-cite {
+        margin-top: 0.32rem;
+        font-size: 0.78rem;
+        color: #94a3b8;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    h1, h2, h3, h4 { color: #f8fafc !important; }
+    p, li, label, .stMarkdown { color: #e2e8f0; }
+    .stCaption, [data-testid="stCaptionContainer"] * { color: #94a3b8 !important; }
+    hr { border-color: #1e293b !important; }
     </style>
     """,
     unsafe_allow_html=True
@@ -495,10 +697,11 @@ with discovery_tab:
         from src.pdf_reports import discovery_literature_pdf
 
         _sorted_disc = sort_papers_by_priority(_raw_disc)
-        _fc1, _fc2, _fc3 = st.columns(3)
+        _fc1, _fc2, _fc3, _fc4 = st.columns(4)
         _only_abs = _fc1.checkbox("Only with abstract", key="disc_only_abs")
         _only_pdf = _fc2.checkbox("Only with PDF URL", key="disc_only_pdf")
         _hide_pb = _fc3.checkbox("Hide preprints / books", key="disc_hide_pb")
+        _hide_nonpaper = _fc4.checkbox("Hide figures / tables / supplements", value=True, key="disc_hide_nonpaper")
 
         for _p in _sorted_disc:
             _meta = classify_record_type(_p)
@@ -508,6 +711,12 @@ with discovery_tab:
             if _only_pdf and not _p.get("pdf_url"):
                 continue
             if _hide_pb and (_meta["is_preprint"] or _meta["is_book"]):
+                continue
+            if _hide_nonpaper and _re.match(
+                r"^\s*(?:figure|fig\.?|table|supplemental\s+information|supplementary|appendix|erratum|correction|session\s+details?)\b",
+                str(_p.get("title") or ""),
+                flags=_re.IGNORECASE,
+            ):
                 continue
             _filtered_disc.append(_p)
 
@@ -1261,310 +1470,459 @@ with workbench_tab:
 
     analysis = st.session_state.get("workbench_analysis")
     if analysis:
+        import html as _html
+        import re as _re_wb
         from src.research_workflow import evaluate_workflow, verify_claim_support
         from src.topic_report import build_topic_research_report
+        from src.pdf_reports import comparison_report_pdf
 
-        for error in analysis["errors"]:
-            st.warning(error)
+        _wb_slug = (
+            _re_wb.sub(r"[^a-zA-Z0-9]+", "_", str(analysis.get("topic") or "analysis").lower()).strip("_")[:48]
+            or "analysis"
+        )
         full_text_count = sum(
             paper.get("content_status") == "full_text_pdf"
             for paper in analysis["papers"]
         )
         abstract_count = sum(
-            paper.get("content_status") == "indexed_abstract"
+            paper.get("content_status") in ("indexed_abstract", "abstract_only")
             for paper in analysis["papers"]
         )
         unavailable_count = sum(
             paper.get("content_status") == "unavailable"
             for paper in analysis["papers"]
         )
+        _fast_data = analysis.get("fast_analysis")
+        _mode_label = "Fast Abstract Screening" if _fast_data else "Deep Full-Text PDF Analysis"
+        _prepared_count = len(analysis["papers"]) - unavailable_count
+
+        st.markdown(
+            f'<div class="lit-hero-bar">'
+            f'<div class="lit-title">{_html.escape(_mode_label)} &mdash; {_html.escape(str(analysis.get("topic") or "Selected Papers"))}</div>'
+            f'<div class="lit-sub">Start with the Literature Table &amp; Gaps below, then explore Answer &amp; Evidence, Paper Details, or Exports.</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
         st.success(
-            f"Prepared {len(analysis['papers']) - unavailable_count} of {len(analysis['papers'])} selected records "
+            f"Prepared {_prepared_count} of {len(analysis['papers'])} selected records "
             f"into {len(analysis['chunks'])} evidence chunks "
             f"({full_text_count} full-text PDFs, {abstract_count} abstracts)."
         )
-        if unavailable_count:
-            st.info(f"{unavailable_count} selected record(s) could not be analyzed from available content.")
-        st.dataframe(
-            pd.DataFrame([
-                {
-                    "Paper": paper.get("title", "Title unavailable"),
-                    "Evidence level": paper.get("content_status", "unavailable"),
-                    "Reason": paper.get("content_error") or (
-                        "No abstract or accessible PDF was returned."
-                        if paper.get("content_status") == "unavailable"
-                        else ""
-                    ),
-                }
-                for paper in analysis["papers"]
-            ]),
-            width="stretch",
-            hide_index=True,
-        )
+        _sc1, _sc2, _sc3, _sc4 = st.columns(4)
+        _sc1.metric("Selected Papers", len(analysis["papers"]))
+        _sc2.metric("Full-Text PDFs", full_text_count)
+        _sc3.metric("Abstract Only", abstract_count)
+        _sc4.metric("Unavailable", unavailable_count)
+
+        if analysis["errors"] or unavailable_count:
+            with st.expander(f"Retrieval notes & skipped records ({len(analysis['errors'])})", expanded=False):
+                for error in analysis["errors"]:
+                    st.warning(error)
+                if unavailable_count or (not _fast_data and abstract_count):
+                    st.caption("Tip: If a publisher blocked automated PDF download (e.g., IEEE/ACM/SSRN), download the PDF manually and add it in the Uploaded PDFs tab.")
+
+        def _fmt_authors(_val, _yr):
+            if isinstance(_val, (list, tuple)):
+                _parts = [str(x).strip() for x in _val if str(x or "").strip()]
+            else:
+                _raw_a = str(_val or "").strip()
+                _parts = [x.strip() for x in _raw_a.split(",") if x.strip()] if _raw_a.lower() not in ("", "nan", "none", "not provided") else []
+            if len(_parts) > 3:
+                _a_txt = ", ".join(_parts[:3]) + " et al."
+            elif _parts:
+                _a_txt = ", ".join(_parts)
+            else:
+                _a_txt = "Not provided"
+            _y_txt = str(_yr or "").strip()
+            if _y_txt.lower() in ("", "nan", "none", "not provided"):
+                return _a_txt
+            return f"{_a_txt} ({_y_txt})"
+
+        def _join_unique_passages(_lists, _empty_msg):
+            _seen = set()
+            _items = []
+            for _plist in _lists:
+                for _psg in (_plist or []):
+                    if isinstance(_psg, dict):
+                        _qt = str(_psg.get("quote") or "").strip()
+                        _ct = str(_psg.get("citation") or "").strip()
+                        _norm = _re_wb.sub(r"\s+", " ", _qt).strip().lower()
+                        if _norm and _norm not in _seen:
+                            _seen.add(_norm)
+                            _items.append(f"{_qt} {_ct}".strip())
+                    else:
+                        _qt = str(_psg or "").strip()
+                        if not _qt or _qt.lower().startswith(("not reported", "not available", "no directly matching")):
+                            continue
+                        _norm = _re_wb.sub(r"\s+", " ", _qt).strip().lower()
+                        if _norm not in _seen:
+                            _seen.add(_norm)
+                            _items.append(_qt)
+            return "\n\n".join(_items) if _items else _empty_msg
+
+        _paper_by_id = {str(p.get("paper_id") or ""): p for p in analysis["papers"]}
+        _lit_rows = []
+        if _fast_data:
+            for _r in _fast_data["paper_rows"]:
+                _st_flag = "Abstract only" if _r["abstract_status"] == "Indexed" else "Unavailable"
+                _prob = str(_r.get("Problem") or "").strip()
+                _theme = _r["title"] if (not _prob or _prob.lower().startswith("not ")) else f"{_r['title']}\n\nFocus: {_prob}"
+                _lit_rows.append({
+                    "Authors": _fmt_authors(_r.get("authors"), _r.get("year")),
+                    "Theme": _theme,
+                    "Method": _join_unique_passages([[_r.get("Methodology")], [_r.get("Datasets")]], "Not stated in abstract"),
+                    "Core Contribution": _join_unique_passages([[_r.get("Objectives")]], "Not stated in abstract"),
+                    "Key Finding": _join_unique_passages([[_r.get("Metrics / Findings")]], "Not stated in abstract"),
+                    "Limitation": _join_unique_passages([[_r.get("Limitations / Gaps")]], "Not stated in abstract"),
+                    "Source": _st_flag,
+                })
+        else:
+            for _row in analysis["comparison"]:
+                _pid = str(_row.get("paper_id") or "")
+                _p = _paper_by_id.get(_pid, {})
+                _cs = str(_p.get("content_status") or _row.get("content_type") or "unavailable")
+                _pgs = sorted({
+                    int(_m) for _f in ("Objectives", "Methodology", "Models", "Datasets", "Evaluation metrics", "Findings", "Limitations")
+                    for _psg in _row.get(_f, [])
+                    for _m in _re_wb.findall(r"p\.\s*(\d+)", str(_psg.get("citation") or ""))
+                })
+                if _cs == "full_text_pdf":
+                    _src_lbl = f"Full PDF (p. {', '.join(str(x) for x in _pgs[:6])})" if _pgs else "Full PDF"
+                elif _cs in ("indexed_abstract", "abstract_only"):
+                    _src_lbl = "Abstract only"
+                else:
+                    _src_lbl = "Unavailable"
+                _lit_rows.append({
+                    "Authors": _fmt_authors(_p.get("authors"), _p.get("year")),
+                    "Theme": _row.get("title") or _p.get("title") or "Untitled",
+                    "Method": _join_unique_passages([_row.get("Methodology"), _row.get("Models"), _row.get("Datasets")], "Not stated in extracted text"),
+                    "Core Contribution": _join_unique_passages([_row.get("Objectives")], "Not stated in extracted text"),
+                    "Key Finding": _join_unique_passages([_row.get("Findings"), _row.get("Evaluation metrics")], "Not stated in extracted text"),
+                    "Limitation": _join_unique_passages([_row.get("Limitations")], "Not stated in extracted text"),
+                    "Source": _src_lbl,
+                })
 
         topic_report_markdown = build_topic_research_report(analysis)
-        _fast_data = analysis.get("fast_analysis")
-        if _fast_data:
-            import re as _re_wb
-            from src.academic_search import (
-                build_fast_analysis_csv_bytes,
-                build_fast_analysis_markdown,
-            )
-            from src.pdf_reports import fast_analysis_pdf
-
-            _wb_slug = _re_wb.sub(r"[^a-zA-Z0-9]+", "_", str(analysis.get("topic") or "analysis").lower()).strip("_")[:48] or "analysis"
-            st.subheader("Problem, Objectives, Methodology & Gaps (Selected Papers)")
-            st.caption(
-                "Extracted verbatim from cleaned indexed abstracts (preliminary screening). "
-                "Verify final manuscript claims against full-text PDFs."
-            )
-            _mc1, _mc2, _mc3, _mc4 = st.columns(4)
-            _mc1.metric("Selected papers", len(_fast_data["paper_rows"]))
-            _mc2.metric("With abstract", _fast_data["indexed_count"])
-            _mc3.metric("Missing abstract", _fast_data["missing_count"])
-            _mc4.metric("Synthesized gaps", len(_fast_data["synthesized_gaps"]))
-
-            _fd1, _fd2, _fd3 = st.columns(3)
-            _fd1.download_button(
-                "Download Fast Analysis (CSV)",
-                data=build_fast_analysis_csv_bytes(_fast_data),
-                file_name=f"selected_analysis_{_wb_slug}.csv",
-                mime="text/csv",
-                width="stretch",
-                key="fast_dl_csv",
-            )
-            _fd2.download_button(
-                "Download Fast Analysis (Markdown)",
-                data=build_fast_analysis_markdown(analysis["topic"], _fast_data).encode("utf-8"),
-                file_name=f"selected_analysis_{_wb_slug}.md",
-                mime="text/markdown",
-                width="stretch",
-                key="fast_dl_md",
-            )
-            _fd3.download_button(
-                "Download Fast Analysis (PDF)",
-                data=fast_analysis_pdf(analysis["topic"], _fast_data),
-                file_name=f"selected_analysis_{_wb_slug}.pdf",
-                mime="application/pdf",
-                width="stretch",
-                key="fast_dl_pdf",
-            )
-            st.dataframe(
-                [
-                    {
-                        "#": r["index"],
-                        "Priority": f"{r['priority_tier']} ({r['priority_score']}/22)",
-                        "Paper (Year)": f"{r['title']} ({r['year']})",
-                        "Problem": r["Problem"],
-                        "Objectives": r["Objectives"],
-                        "Methodology": r["Methodology"],
-                        "Datasets": r["Datasets"],
-                        "Metrics / Findings": r["Metrics / Findings"],
-                        "Limitations / Gaps": r["Limitations / Gaps"],
-                    }
-                    for r in _fast_data["paper_rows"]
-                ],
-                width="stretch",
-                hide_index=True,
-            )
-            st.markdown("**Synthesized Research Gaps Across Selected Papers**")
-            if _fast_data["synthesized_gaps"]:
-                for _g in _fast_data["synthesized_gaps"]:
-                    st.markdown(
-                        f"- **{_g['theme']}** *({_g['kind']}, {_g['count']}/{_g['total']} indexed papers)*: "
-                        f"{_g['evidence']} `{_g['citations']}`"
-                    )
-            else:
-                st.info("No recurring gap theme met the multi-paper threshold across these abstracts.")
-
-        st.subheader("Structured topic-based research report")
-        st.caption(
-            "The report combines the selected evidence summary, paper-level comparisons, "
-            "author-stated gaps and future directions, and a citation-linked outline. "
-            "Evidence level is shown per source."
-        )
-        st.download_button(
-            "Download complete topic research report (Markdown)",
-            data=topic_report_markdown,
-            file_name="topic_research_report.md",
-            mime="text/markdown",
-            key="download_topic_research_report",
-        )
-        with st.expander("Read the complete topic research report", expanded=False):
-            st.markdown(topic_report_markdown)
-
-        st.subheader("Evidence-grounded answer")
-        if analysis["answer_error"]:
-            st.warning(
-                "Language-model generation was unavailable; the app displayed "
-                f"a cited evidence extract instead. Details: {analysis['answer_error']}"
-            )
-        st.write(analysis["answer"])
-        if analysis["answer_grounded"]:
-            st.success("The generator's source-label and text-support screen passed.")
-        elif analysis["answer_support"]["status"].startswith("citations resolve"):
-            st.warning(
-                "The cited sources resolve to retrieved evidence, but the "
-                "answer is paraphrased and its semantic support remains uncertain."
-            )
-        else:
-            st.warning(
-                "The answer did not pass the existing support screen, or there "
-                "was insufficient evidence. Review its cited passages before use."
-            )
-        st.caption(analysis["answer_support"]["reason"])
-        if analysis["evidence"]:
-            try:
-                from src.citation_validator import validate_citations
-                wb_cv = validate_citations(analysis["answer"], analysis["evidence"])
-                wb_sum = wb_cv["summary"]
-                with st.expander("Citation screening details", expanded=False):
-                    w1, w2, w3, w4 = st.columns(4)
-                    w1.metric("Citations Checked", wb_sum["citations_checked"])
-                    w2.metric("Valid Citations", wb_sum["valid_citations"])
-                    w3.metric("Flagged", wb_sum["flagged_citations"])
-                    w4.metric("Lexical Supported", f"{wb_sum['lexical_supported_claims']}/{wb_sum['total_claims']}")
-                    for issue in wb_cv["issues"][:10]:
-                        st.warning(issue)
-                    st.caption("Lexical and metadata screening only; not semantic entailment/NLI.")
-            except Exception as cv_err:
-                st.caption(f"Citation screening unavailable: {cv_err}")
-
-        with st.expander("Paper metadata and content checks", expanded=False):
-            st.dataframe(
-                pd.DataFrame(analysis["metadata_checks"]),
-                width="stretch",
-            )
-            st.caption(
-                "Metadata is checked for completeness and internal conflicts. "
-                "A field match is not independent publisher verification."
-            )
-            if st.button(
-                "Verify DOI records with Crossref",
-                key="verify_crossref_metadata",
-            ):
-                with st.spinner("Checking DOI records with Crossref..."):
-                    checks = verify_metadata_against_crossref(analysis["papers"])
-                st.session_state["workbench_crossref_checks"] = checks
-            if st.session_state.get("workbench_crossref_checks"):
-                st.dataframe(
-                    pd.DataFrame(st.session_state["workbench_crossref_checks"]),
-                    width="stretch",
-                )
-                st.caption(
-                    "Crossref metadata comparisons are a cross-check, not proof "
-                    "that a PDF is the version of record."
-                )
-
-        st.subheader("Retrieved evidence")
-        if analysis["evidence"]:
-            for number, item in enumerate(analysis["evidence"], start=1):
-                with st.expander(
-                    f"{number}. {item['title']} | Page {item['page']} | {item['content_type']}",
-                    expanded=number <= 3,
-                ):
-                    st.write(item["text"])
-                    location = (
-                        f"p. {item['page']}"
-                        if str(item["page"]).isdigit()
-                        else str(item["page"])
-                    )
-                    st.caption(
-                        f"[{item['paper_id']}, {location}] "
-                        f"Chunk: {item['chunk_id']} | DOI: {item.get('doi') or 'not supplied'}"
-                    )
-        else:
-            st.warning("No evidence was retrieved for this query from the selected records.")
-
         single_paper = len(analysis["papers"]) == 1
-        st.subheader("Structured single-paper analysis" if single_paper else "Structured paper comparison")
-        st.caption(
-            "Cells contain source sentences selected by transparent keyword "
-            "rules. Empty cells mean no candidate sentence was found; they do "
-            "not mean the paper lacks that feature."
-        )
         fields = (
             "Objectives", "Methodology", "Models", "Datasets",
             "Evaluation metrics", "Findings", "Limitations",
         )
-        comparison_table_rows = []
-        for row in analysis["comparison"]:
-            table_row = {
-                "Paper ID": row["paper_id"],
-                "Title": row["title"],
-                "Content": row["content_type"],
-            }
-            for field in fields:
-                table_row[field] = "\n\n".join(
-                    f'{passage["quote"]} {passage["citation"]}'
-                    for passage in row[field]
-                ) or "No directly matching evidence sentence found."
-            comparison_table_rows.append(table_row)
-            with st.expander(row["title"], expanded=False):
-                st.caption(f"{row['paper_id']} | content: {row['content_type']}")
-                for field in fields:
-                    st.markdown(f"**{field}**")
-                    if row[field]:
-                        for passage in row[field]:
-                            st.markdown(f'> “{passage["quote"]}” {passage["citation"]}')
-                    else:
-                        st.caption("No directly matching evidence sentence found.")
-        st.dataframe(
-            pd.DataFrame(comparison_table_rows),
-            width="stretch",
-            hide_index=True,
-        )
-        comparison_rows = [
-            {
-                "paper_id": row["paper_id"],
-                "title": row["title"],
-                "field": field,
-                "evidence_quote": passage["quote"],
-                "citation": passage["citation"],
-                "content_type": row["content_type"],
-            }
-            for row in analysis["comparison"]
-            for field in fields
-            for passage in row[field]
-        ]
-        comparison_csv = pd.DataFrame(comparison_rows).to_csv(index=False)
-        from src.pdf_reports import comparison_report_pdf
+        _lit_df = pd.DataFrame(_lit_rows)
+        _lit_csv = _lit_df.to_csv(index=False).encode("utf-8-sig")
 
-        comparison_pdf = comparison_report_pdf(
-            analysis["topic"], analysis["papers"], analysis["comparison"], analysis["gaps"],
-            report_title="Structured Single-Paper Analysis" if single_paper else "Academic Paper Comparison",
-        )
-        st.download_button(
-            "Download single-paper analysis (PDF)" if single_paper else "Download paper comparison report (PDF)",
-            data=comparison_pdf,
-            file_name="single_paper_analysis.pdf" if single_paper else "paper_comparison_report.pdf",
-            mime="application/pdf",
-            key="download_comparison_pdf",
-        )
-        st.download_button(
-            "Download comparison evidence (CSV)",
-            data=comparison_csv,
-            file_name="paper_comparison_evidence.csv",
-            mime="text/csv",
-            key="download_comparison_csv",
-        )
+        _rtab_lit, _rtab_ev, _rtab_det, _rtab_exp = st.tabs([
+            "Literature Table & Gaps",
+            "Answer & Evidence",
+            "Paper Details & Checks",
+            "Report & Downloads",
+        ])
 
-        st.subheader("Research gaps and opportunities")
-        st.markdown("**Explicit gap statements in retrieved text**")
-        if analysis["gaps"]["explicit_gaps"]:
-            for gap in analysis["gaps"]["explicit_gaps"]:
-                st.markdown(f'> “{gap["quote"]}” {gap["citation"]}')
-        else:
-            st.info("No explicit research-gap statement was identified by the phrase-based screen.")
-        st.markdown("**Possible recurring opportunities (inferred)**")
-        if analysis["gaps"]["inferred_opportunities"]:
-            for opportunity in analysis["gaps"]["inferred_opportunities"]:
-                st.markdown(
-                    f"- **{opportunity['theme']}** — {opportunity['label']}. "
-                    f"Supporting papers: {opportunity['citation']}"
+        with _rtab_lit:
+            st.subheader("Literature Table (Selected Papers)")
+            st.caption(
+                "Structured directly from selected-paper content ("
+                + ("indexed abstracts -- verify final claims on full PDFs" if _fast_data else "retrieved full-text PDFs with abstract fallback")
+                + "). Missing entries mean no matching sentence was extracted."
+            )
+            st.dataframe(
+                _lit_df,
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Authors": st.column_config.TextColumn("Authors", width="medium"),
+                    "Theme": st.column_config.TextColumn("Theme", width="medium"),
+                    "Method": st.column_config.TextColumn("Method", width="large"),
+                    "Core Contribution": st.column_config.TextColumn("Core Contribution", width="medium"),
+                    "Key Finding": st.column_config.TextColumn("Key Finding", width="large"),
+                    "Limitation": st.column_config.TextColumn("Limitation", width="medium"),
+                    "Source": st.column_config.TextColumn("Source", width="small"),
+                },
+            )
+            if _fast_data:
+                from src.academic_search import build_fast_analysis_csv_bytes, build_fast_analysis_markdown
+                from src.pdf_reports import fast_analysis_pdf
+                _fd1, _fd2, _fd3, _fd4 = st.columns(4)
+                _fd1.download_button(
+                    "Literature Table (CSV)",
+                    data=_lit_csv,
+                    file_name=f"literature_table_{_wb_slug}.csv",
+                    mime="text/csv",
+                    width="stretch",
+                    key="lit_table_csv",
                 )
-        else:
-            st.info("No recurring challenge theme met the two-paper screen.")
+                _fd2.download_button(
+                    "Fast Analysis (CSV)",
+                    data=build_fast_analysis_csv_bytes(_fast_data),
+                    file_name=f"selected_analysis_{_wb_slug}.csv",
+                    mime="text/csv",
+                    width="stretch",
+                    key="fast_dl_csv",
+                )
+                _fd3.download_button(
+                    "Fast Analysis (MD)",
+                    data=build_fast_analysis_markdown(analysis["topic"], _fast_data).encode("utf-8"),
+                    file_name=f"selected_analysis_{_wb_slug}.md",
+                    mime="text/markdown",
+                    width="stretch",
+                    key="fast_dl_md",
+                )
+                _fd4.download_button(
+                    "Fast Analysis (PDF)",
+                    data=fast_analysis_pdf(analysis["topic"], _fast_data),
+                    file_name=f"selected_analysis_{_wb_slug}.pdf",
+                    mime="application/pdf",
+                    width="stretch",
+                    key="fast_dl_pdf",
+                )
+            else:
+                st.download_button(
+                    "Download Literature Table (CSV)",
+                    data=_lit_csv,
+                    file_name=f"literature_table_{_wb_slug}.csv",
+                    mime="text/csv",
+                    key="lit_table_csv",
+                )
+
+            st.divider()
+            st.subheader("Research Gaps & Future Directions")
+            _rendered_any_gap = False
+            _seen_gap_quotes = set()
+            if _fast_data and _fast_data.get("synthesized_gaps"):
+                st.markdown("**Recurring & Benchmarking Gaps Across Selected Papers**")
+                for _g in _fast_data["synthesized_gaps"]:
+                    _rendered_any_gap = True
+                    _is_rep = str(_g.get("kind") or "").lower().startswith(("reporting", "benchmark"))
+                    _card_cls = "gap-card gap-reporting" if _is_rep else "gap-card"
+                    _pill_cls = "gap-pill amber" if _is_rep else "gap-pill"
+                    _seen_gap_quotes.add(_re_wb.sub(r"\s+", " ", str(_g.get("evidence") or "")).strip().lower())
+                    st.markdown(
+                        f'<div class="{_card_cls}">'
+                        f'<div class="gap-card-head"><span class="gap-card-title">{_html.escape(str(_g["theme"]))}</span>'
+                        f'<span class="{_pill_cls}">{_html.escape(str(_g["kind"]))} &bull; {_g["count"]}/{_g["total"]} papers</span></div>'
+                        f'<div class="gap-card-body">{_html.escape(str(_g["evidence"]))}</div>'
+                        f'<div class="gap-card-cite">{_html.escape(str(_g["citations"]))}</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+            elif analysis["gaps"].get("inferred_opportunities"):
+                st.markdown("**Recurring Research Challenges (Inferred)**")
+                for _opp in analysis["gaps"]["inferred_opportunities"]:
+                    _rendered_any_gap = True
+                    st.markdown(
+                        f'<div class="gap-card">'
+                        f'<div class="gap-card-head"><span class="gap-card-title">{_html.escape(str(_opp["theme"]))}</span>'
+                        f'<span class="gap-pill">Recurring challenge</span></div>'
+                        f'<div class="gap-card-body">{_html.escape(str(_opp["label"]))}</div>'
+                        f'<div class="gap-card-cite">{_html.escape(str(_opp["citation"]))}</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+
+            _exp_gaps = [
+                _eg for _eg in analysis["gaps"].get("explicit_gaps", [])
+                if _re_wb.sub(r"\s+", " ", str(_eg.get("quote") or "")).strip().lower() not in _seen_gap_quotes
+            ]
+            if _exp_gaps:
+                st.markdown("**Explicit Gap Statements in Retrieved Text**")
+                for _eg in _exp_gaps:
+                    _rendered_any_gap = True
+                    st.markdown(
+                        f'<div class="gap-card gap-explicit">'
+                        f'<div class="gap-card-head"><span class="gap-pill sky">Explicit gap phrase</span></div>'
+                        f'<div class="gap-card-body">&ldquo;{_html.escape(str(_eg["quote"]))}&rdquo;</div>'
+                        f'<div class="gap-card-cite">{_html.escape(str(_eg["citation"]))}</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+
+            _fut_dirs = analysis["gaps"].get("future_directions", [])
+            if _fut_dirs:
+                st.markdown("**Author-Stated Future Directions**")
+                for _fd in _fut_dirs:
+                    _rendered_any_gap = True
+                    st.markdown(
+                        f'<div class="gap-card gap-explicit">'
+                        f'<div class="gap-card-head"><span class="gap-pill sky">Future direction</span></div>'
+                        f'<div class="gap-card-body">&ldquo;{_html.escape(str(_fd["quote"]))}&rdquo;</div>'
+                        f'<div class="gap-card-cite">{_html.escape(str(_fd["citation"]))}</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+
+            if not _rendered_any_gap:
+                st.info("No explicit research-gap statement or multi-paper recurring theme was identified in the extracted text.")
+
+        with _rtab_ev:
+            st.subheader("Evidence-grounded answer")
+            if analysis["answer_error"]:
+                st.warning(
+                    "Language-model generation was unavailable; the app displayed "
+                    f"a cited evidence extract instead. Details: {analysis['answer_error']}"
+                )
+            st.write(analysis["answer"])
+            if analysis["answer_grounded"]:
+                st.success("The generator's source-label and text-support screen passed.")
+            elif analysis["answer_support"]["status"].startswith("citations resolve"):
+                st.warning(
+                    "The cited sources resolve to retrieved evidence, but the "
+                    "answer is paraphrased and its semantic support remains uncertain."
+                )
+            else:
+                st.warning(
+                    "The answer did not pass the existing support screen, or there "
+                    "was insufficient evidence. Review its cited passages before use."
+                )
+            st.caption(analysis["answer_support"]["reason"])
+            if analysis["evidence"]:
+                try:
+                    from src.citation_validator import validate_citations
+                    wb_cv = validate_citations(analysis["answer"], analysis["evidence"])
+                    wb_sum = wb_cv["summary"]
+                    with st.expander("Citation screening details", expanded=False):
+                        w1, w2, w3, w4 = st.columns(4)
+                        w1.metric("Citations Checked", wb_sum["citations_checked"])
+                        w2.metric("Valid Citations", wb_sum["valid_citations"])
+                        w3.metric("Flagged", wb_sum["flagged_citations"])
+                        w4.metric("Lexical Supported", f"{wb_sum['lexical_supported_claims']}/{wb_sum['total_claims']}")
+                        for issue in wb_cv["issues"][:10]:
+                            st.warning(issue)
+                        st.caption("Lexical and metadata screening only; not semantic entailment/NLI.")
+                except Exception as cv_err:
+                    st.caption(f"Citation screening unavailable: {cv_err}")
+
+            st.subheader("Retrieved evidence")
+            if analysis["evidence"]:
+                for number, item in enumerate(analysis["evidence"], start=1):
+                    _ev_ct = item.get("content_type") or item.get("content_status") or "text"
+                    _ev_is_abs = str(item.get("page")) == "0" and _ev_ct == "abstract_only"
+                    _ev_loc_hdr = "Abstract" if _ev_is_abs else f"Page {item.get('page', '?')}"
+                    with st.expander(
+                        f"{number}. {item['title']} | {_ev_loc_hdr} | {_ev_ct}",
+                        expanded=number == 1,
+                    ):
+                        st.write(item["text"])
+                        location = (
+                            "abstract"
+                            if _ev_is_abs
+                            else (f"p. {item['page']}" if str(item.get("page")).isdigit() else str(item.get("page", "")))
+                        )
+                        st.caption(
+                            f"[{item['paper_id']}, {location}] "
+                            f"Chunk: {item.get('chunk_id', 'abstract' if _ev_is_abs else 'not supplied')} | DOI: {item.get('doi') or 'not supplied'}"
+                        )
+            else:
+                st.warning("No evidence was retrieved for this query from the selected records.")
+
+
+        with _rtab_det:
+            st.subheader("Paper-by-Paper Evidence Cards")
+            st.caption("Open any paper below to inspect the exact quoted sentences behind the Literature Table.")
+            for _row in analysis["comparison"]:
+                with st.expander(_row["title"], expanded=False):
+                    st.caption(f"{_row['paper_id']} | content: {_row['content_type']}")
+                    for _field in fields:
+                        st.markdown(f"**{_field}**")
+                        if _row[_field]:
+                            for _passage in _row[_field]:
+                                st.markdown(f'> &ldquo;{_passage["quote"]}&rdquo; {_passage["citation"]}')
+                        else:
+                            st.caption("No directly matching evidence sentence found.")
+            with st.expander("Source availability & extraction status", expanded=False):
+                st.dataframe(
+                    pd.DataFrame([
+                        {
+                            "Paper": paper.get("title", "Title unavailable"),
+                            "Evidence level": paper.get("content_status", "unavailable"),
+                            "Reason": paper.get("content_error") or (
+                                "No abstract or accessible PDF was returned."
+                                if paper.get("content_status") == "unavailable"
+                                else ""
+                            ),
+                        }
+                        for paper in analysis["papers"]
+                    ]),
+                    width="stretch",
+                    hide_index=True,
+                )
+            with st.expander("Paper metadata and content checks", expanded=False):
+                st.dataframe(
+                    pd.DataFrame(analysis["metadata_checks"]),
+                    width="stretch",
+                )
+                st.caption(
+                    "Metadata is checked for completeness and internal conflicts. "
+                    "A field match is not independent publisher verification."
+                )
+                if st.button(
+                    "Verify DOI records with Crossref",
+                    key="verify_crossref_metadata",
+                ):
+                    with st.spinner("Checking DOI records with Crossref..."):
+                        checks = verify_metadata_against_crossref(analysis["papers"])
+                    st.session_state["workbench_crossref_checks"] = checks
+                if st.session_state.get("workbench_crossref_checks"):
+                    st.dataframe(
+                        pd.DataFrame(st.session_state["workbench_crossref_checks"]),
+                        width="stretch",
+                    )
+                    st.caption(
+                        "Crossref metadata comparisons are a cross-check, not proof "
+                        "that a PDF is the version of record."
+                    )
+
+
+        with _rtab_exp:
+            st.subheader("Structured Topic Report & Full Exports")
+            st.caption(
+                "Downloads combine the selected evidence summary, paper-level comparisons, "
+                "author-stated gaps and future directions, and a citation-linked outline."
+            )
+            comparison_rows = [
+                {
+                    "paper_id": row["paper_id"],
+                    "title": row["title"],
+                    "field": field,
+                    "evidence_quote": passage["quote"],
+                    "citation": passage["citation"],
+                    "content_type": row["content_type"],
+                }
+                for row in analysis["comparison"]
+                for field in fields
+                for passage in row[field]
+            ]
+            comparison_csv = pd.DataFrame(comparison_rows).to_csv(index=False)
+            comparison_pdf = comparison_report_pdf(
+                analysis["topic"], analysis["papers"], analysis["comparison"], analysis["gaps"],
+                report_title="Structured Single-Paper Analysis" if single_paper else "Academic Paper Comparison",
+            )
+            _ec1, _ec2, _ec3 = st.columns(3)
+            _ec1.download_button(
+                "Download complete topic research report (Markdown)",
+                data=topic_report_markdown,
+                file_name="topic_research_report.md",
+                mime="text/markdown",
+                width="stretch",
+                key="download_topic_research_report",
+            )
+            _ec2.download_button(
+                "Download single-paper analysis (PDF)" if single_paper else "Download paper comparison report (PDF)",
+                data=comparison_pdf,
+                file_name="single_paper_analysis.pdf" if single_paper else "paper_comparison_report.pdf",
+                mime="application/pdf",
+                width="stretch",
+                key="download_comparison_pdf",
+            )
+            _ec3.download_button(
+                "Download comparison evidence (CSV)",
+                data=comparison_csv,
+                file_name="paper_comparison_evidence.csv",
+                mime="text/csv",
+                width="stretch",
+                key="download_comparison_csv",
+            )
+            with st.expander("Read the complete topic research report", expanded=False):
+                st.markdown(topic_report_markdown)
 
         st.subheader("Claim and citation check")
         claim = st.text_area(

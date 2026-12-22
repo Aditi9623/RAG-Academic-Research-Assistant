@@ -18,6 +18,11 @@ _NUM_MAP = re.compile(
     + _BS + _LB + _SRC + r"\s*[^" + _BS + _RB + r"]+" + _BS + _RB + r")$"
 )
 _NUM_REF = re.compile(_BS + _LB + r"(\d+)" + _BS + _RB)
+_SHORT_CITE = re.compile(
+    _BS + _LB + r"([^,\s" + _BS + _LB + _BS + _RB + r"]+),\s*"
+    + r"(abstract|p\.\s*\d+|page\s*\d+)" + _BS + _RB,
+    flags=re.IGNORECASE,
+)
 
 _SKIP_EXACT = {
     "sources:",
@@ -123,6 +128,8 @@ def validate_citations(answer_or_claims, evidence, catalog_df=None, chunks_df=No
         inline = _SOURCE_BLOCK.findall(line)
         labels = [f"{_LB}{_SRC} {body}{_RB}" for body in inline]
         body = _SOURCE_BLOCK.sub("", line)
+        short_cites = _SHORT_CITE.findall(body)
+        body = _SHORT_CITE.sub("", body)
         for n in _NUM_REF.findall(body):
             if n in source_map:
                 labels.append(source_map[n])
@@ -131,7 +138,7 @@ def validate_citations(answer_or_claims, evidence, catalog_df=None, chunks_df=No
                 flagged_cites += 1
         claim_text = re.sub(r"^(?:[-*>]\s*)+", "", _NUM_REF.sub("", body)).strip().strip('"')
 
-        if not labels:
+        if not labels and not short_cites:
             missing_claims += 1
             claims.append({"claim": claim_text[:180], "status": "missing_citation", "lexical_overlap": 0.0})
             issues.append(f"Claim missing citation: {claim_text[:80]}")
@@ -181,7 +188,31 @@ def validate_citations(answer_or_claims, evidence, catalog_df=None, chunks_df=No
                 issues.extend(f"{pid or 'unknown'}: {e}" for e in errs)
             citations.append({"paper_id": pid, "chunk_id": cid, "page": page, "doi": doi, "valid": ok, "errors": errs})
 
-        c_terms = _tokens(claim_text)
+        for raw_pid, raw_loc in short_cites:
+            pid = _clean(raw_pid)
+            loc = _clean(raw_loc).casefold()
+            page_digits = re.sub(r"\D+", "", loc) if loc != "abstract" else ""
+            page = page_digits if page_digits else ""
+            errs = []
+            if pid not in ev_by_pid:
+                errs.append(f"unknown_paper_id:{pid or 'blank'}")
+            else:
+                candidates = ev_by_pid[pid]
+                if page and all(_norm_page(c.get("page", c.get("page_number"))) != page for c in candidates):
+                    errs.append(f"page_mismatch:{page}")
+                matched_ev.extend(candidates)
+            if cat_by_pid and pid.startswith("P") and pid[1:].isdigit() and pid not in cat_by_pid:
+                errs.append(f"paper_not_in_catalog:{pid}")
+            ok = not errs
+            if ok:
+                valid_cites += 1
+            else:
+                flagged_cites += 1
+                issues.extend(f"{pid or 'unknown'}: {e}" for e in errs)
+            citations.append({"paper_id": pid, "chunk_id": "", "page": page or loc, "doi": "", "valid": ok, "errors": errs})
+
+        overlap_text = re.sub(r"^\*\*[^*]+\*\*:?\s*", "", claim_text)
+        c_terms = _tokens(overlap_text or claim_text)
         ev_terms = set().union(*(_tokens(e.get("text", "")) for e in matched_ev)) if matched_ev else set()
         ov = round(len(c_terms & ev_terms) / len(c_terms), 3) if c_terms else 0.0
         status = (

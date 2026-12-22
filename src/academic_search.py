@@ -1256,11 +1256,14 @@ def extract_fast_abstract_analysis(papers, topic="", question=""):
         if clean_abs:
             chunk = {
                 "paper_id": pid,
+                "chunk_id": f"{pid}_abstract",
                 "page": 0,
                 "text": clean_abs,
                 "citation": f"[{pid}, abstract]",
                 "title": rec["title"],
                 "content_status": "abstract_only",
+                "content_type": "abstract_only",
+                "doi": _norm_doi_url(p.get("doi")),
             }
             chunks.append(chunk)
         else:
@@ -1355,9 +1358,18 @@ def extract_fast_abstract_analysis(papers, topic="", question=""):
 
     inferred = []
     synthesized_gaps = []
+    used_gap_quotes = set()
     for theme_name, src_map in theme_matches.items():
         if len(src_map) >= 2:
             keys = sorted(src_map)
+            chosen_quote = src_map[keys[0]]["quote"]
+            for k in keys:
+                cand = src_map[k]["quote"]
+                norm_cand = re.sub(r"\s+", " ", cand).strip().lower()
+                if norm_cand not in used_gap_quotes:
+                    chosen_quote = cand
+                    break
+            used_gap_quotes.add(re.sub(r"\s+", " ", chosen_quote).strip().lower())
             inferred.append({
                 "theme": theme_name,
                 "label": "Recurring challenge inferred from selected abstracts; full-text verification required",
@@ -1370,7 +1382,7 @@ def extract_fast_abstract_analysis(papers, topic="", question=""):
                 "count": len(keys),
                 "total": sum(r["abstract_status"] == "Indexed" for r in paper_rows),
                 "citations": ", ".join(src_map[k]["citation"] for k in keys),
-                "evidence": src_map[keys[0]]["quote"],
+                "evidence": chosen_quote,
             })
 
     indexed_rows = [r for r in paper_rows if r["abstract_status"] == "Indexed"]
@@ -1420,11 +1432,14 @@ def extract_fast_abstract_analysis(papers, topic="", question=""):
             snippet = extract_abstract_excerpt(r["clean_abstract"], max_chars=240)
         evidence.append({
             "paper_id": r["paper_id"],
+            "chunk_id": f"{r['paper_id']}_abstract",
             "page": 0,
             "text": r["clean_abstract"],
             "citation": cite,
             "title": r["title"],
             "content_status": "abstract_only",
+            "content_type": "abstract_only",
+            "doi": r["doi"],
         })
         answer_lines.append(f"- **{r['title']} ({r['year']}):** {snippet} {cite}")
 
@@ -1532,7 +1547,7 @@ def build_fast_analysis_markdown(topic, fast_data):
         for g in sgaps:
             out.append(
                 f"- **{g['theme']}** ({g['kind']}, {g['count']}/{g['total']} indexed papers): "
-                f"{g['evidence']} ? *{g['citations']}*"
+                f"{g['evidence']} -- *{g['citations']}*"
             )
     else:
         out.append("- No recurring gap pattern met the multi-paper threshold across these abstracts.")
