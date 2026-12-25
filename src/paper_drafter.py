@@ -68,7 +68,9 @@ _METHODOLOGY_PATTERN = re.compile(
 
 
 def _clean(value):
-    return re.sub(r"\s+", " ", str(value or "")).strip()
+    if value is None:
+        return ""
+    return re.sub(r"\s+", " ", str(value)).strip()
 
 
 def _source_label(item):
@@ -333,11 +335,14 @@ def build_research_paper_draft(topic, comparison, gaps, papers):
     for item in gaps.get("inferred_opportunities", []):
         theme = _clean(item.get("theme", "Recurring topic"))
         sources = item.get("sources", [])
-        def _fmt_p(val):
+        def _fmt_p(val, src=None):
             s = _clean(val)
+            ct = _clean((src or {}).get("content_status") or (src or {}).get("content_type")).lower()
+            if s == "0" and ct in ("abstract_only", "indexed_abstract"):
+                return "abstract"
             return f"p. {s}" if s.isdigit() else (s or "Unknown")
         source_labels = " ".join(
-            f"[{_clean(source.get('paper_id'))}, {_fmt_p(source.get('page'))}]"
+            f"[{_clean(source.get('paper_id'))}, {_fmt_p(source.get('page'), source)}]"
             for source in sources
         )
         sections["7. Potential research opportunities (inferred; review required)"].append(

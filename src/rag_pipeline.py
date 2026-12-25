@@ -217,6 +217,34 @@ def get_year(item):
 # CHUNK FILTERING
 # ============================================================
 
+_TRAILING_REF_HEADING_RE = re.compile(
+    r"(?:^|\s)(?:references|bibliography|works\s+cited|refer(?:\u02c6|\^)?(?:\u00ea|e)ncias)\s*:?\s+",
+    re.IGNORECASE,
+)
+_ACK_TAIL_RE = re.compile(
+    r"\s+acknowledg(?:e)?ments?(?:\s+and\s+disclosure\s+of\s+funding)?\b.*$",
+    re.IGNORECASE | re.DOTALL,
+)
+_REF_TAIL_CUE_RE = re.compile(
+    r"(?:\b(?:19|20)\d{2}\b|\[\d{1,3}\]|\barxiv\b|\bdoi:|\bproceedings\b|\bpages?\s*\d|\bpp\.\s*\d)",
+    re.IGNORECASE,
+)
+
+
+def strip_trailing_references(text):
+    """Trim a bibliography section tail while keeping preceding prose intact."""
+    text = safe_text(text)
+    if not text:
+        return ""
+    for match in _TRAILING_REF_HEADING_RE.finditer(text):
+        head = text[: match.start()].strip()
+        tail = text[match.end() :].strip()
+        if len(head.split()) >= 25 and len(_REF_TAIL_CUE_RE.findall(tail)) >= 2:
+            cleaned_head = _ACK_TAIL_RE.sub("", head).strip()
+            return cleaned_head if len(cleaned_head.split()) >= 20 else head
+    return text
+
+
 def is_reference_chunk(text):
     text = safe_text(text)
 
@@ -238,21 +266,45 @@ def is_reference_chunk(text):
         return True
 
     year_count = len(re.findall(r"\b(?:19|20)\d{2}\b", text))
-    numbered_entries = len(re.findall(r"(?:^|\s)\[\d{1,3}\]\s+[A-Z][A-Za-z-]+", text))
+    # Match both "[450] Rasley" and "[450] J. Rasley" / "[12] A. B. Smith"
+    numbered_entries = len(
+        re.findall(r"(?:^|\s)\[\d{1,3}\]\s+(?:[A-Z]\.\s*){0,3}[A-Z][A-Za-z-]+", text)
+    )
+    initialed_entries = len(
+        re.findall(r"(?:^|\s)\[\d{1,3}\]\s+(?:[A-Z]\.\s*){1,3}[A-Z][A-Za-z-]+", text)
+    )
     doi_count = len(re.findall(r"https?://doi\.org/|\bdoi:\s*10\.", lower))
     arxiv_count = len(re.findall(r"\barxiv(?:\.org|\s*:|\s+preprint)\b", lower))
+    arxiv_id_count = len(re.findall(r"\barxiv\s*:\s*\d{4}\.\d{4,5}", lower))
+    page_range_count = len(
+        re.findall(r"\b(?:pp\.?|pages?)\s*\d+\s*[-\u2013]\s*\d+\b", lower)
+    )
+    author_year_entries = len(
+        re.findall(
+            r"(?:[A-Z]\.\s+[A-Z][A-Za-z-]+|[A-Z][A-Za-z-]+,\s+[A-Z]\.)[^.\n]{0,40}\.\s*(?:\(?\s*(?:19|20)\d{2}\s*\)?)\.",
+            text,
+        )
+    )
     publication_signals = sum(
         signal in lower
         for signal in [
             "in proceedings of",
+            "in proc.",
+            "proceedings of the",
             "advances in neural information processing systems",
             "association for computational linguistics",
             "journal of ",
+            "transactions on ",
+            "international conference on ",
+            "conference on empirical methods",
             "unpublished manuscript",
             "retrieved from http",
             "available at: http",
+            "arxiv preprint",
+            "preprint arxiv",
             "vol.",
             "pp.",
+            "isbn",
         ]
     )
 
@@ -263,6 +315,16 @@ def is_reference_chunk(text):
     if doi_count >= 2:
         return True
     if numbered_entries >= 3 and year_count >= 2:
+        return True
+    if initialed_entries >= 2 and (year_count >= 1 or publication_signals >= 1 or arxiv_id_count >= 1):
+        return True
+    if numbered_entries >= 2 and (publication_signals >= 1 or arxiv_id_count >= 1 or page_range_count >= 1):
+        return True
+    if numbered_entries >= 1 and year_count >= 2 and (publication_signals >= 1 or arxiv_id_count >= 1 or page_range_count >= 1):
+        return True
+    if arxiv_id_count >= 1 and (publication_signals >= 2 or page_range_count >= 1 or author_year_entries >= 1):
+        return True
+    if author_year_entries >= 2 and (publication_signals >= 1 or page_range_count >= 1 or doi_count >= 1 or arxiv_count >= 1):
         return True
     if year_count >= 4 and publication_signals >= 2:
         return True
@@ -1069,7 +1131,7 @@ def extract_clean_evidence(selected, question):
     seen_by_paper = {}
 
     for candidate in selected:
-        text = safe_text(candidate.get(TEXT_COL, ""))
+        text = strip_trailing_references(safe_text(candidate.get(TEXT_COL, "")))
 
         if is_unhelpful_chunk(text):
             continue

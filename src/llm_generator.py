@@ -11,6 +11,7 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 MODEL_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
 
 MAX_NEW_TOKENS = 256
+SHORT_TAG_MAX_NEW_TOKENS = 140
 MAX_EVIDENCE_ITEMS = 8
 MAX_CHARS_PER_EVIDENCE = 1200
 
@@ -121,10 +122,18 @@ def question_type(question):
         or "definition of" in q
         or "meaning of" in q
         or (
-            (q.startswith("what is") or q.startswith("what are"))
-            and re.search(
-                r"\b(?:retrieval[\s-]+augmented[\s-]+generation|rag)\b",
-                q,
+            (q.startswith("what is ") or q.startswith("what are "))
+            and (
+                bool(re.search(r"\b(?:retrieval[\s-]+augmented[\s-]+generation|rag)\b", q))
+                or (
+                    len(re.findall(r"[a-z0-9-]+", q)) <= 5
+                    and not re.search(
+                        r"\b(?:the|this|these|those|their|its|used|reported|best|main|key|"
+                        r"difference|problem|result|finding|dataset|paper|papers|metric|"
+                        r"accuracy|score|role|purpose|benefit|advantage|issue|type|types)\b",
+                        q,
+                    )
+                )
             )
         )
     ):
@@ -186,10 +195,23 @@ def load_model():
 # Accepts the dictionaries created by rag_pipeline.py.
 # ============================================================
 
+def _diversify_by_chunk(evidence):
+    primary, overflow, seen_chunks = [], [], set()
+    for item in (evidence or []):
+        cid = clean_text(item.get("chunk_id", "")) if isinstance(item, dict) else ""
+        if cid and cid in seen_chunks:
+            overflow.append(item)
+        else:
+            if cid:
+                seen_chunks.add(cid)
+            primary.append(item)
+    return primary + overflow
+
+
 def prepare_evidence(evidence):
     prepared = []
 
-    for item in evidence[:MAX_EVIDENCE_ITEMS]:
+    for item in _diversify_by_chunk(evidence)[:MAX_EVIDENCE_ITEMS]:
 
         if isinstance(item, dict):
             text = clean_text(item.get("text", ""))
@@ -610,11 +632,11 @@ def generate_evidence_summary(heading, evidence, max_items=6):
 
 def is_generated_answer_grounded(answer, evidence):
     prepared = prepare_evidence(evidence)
-    source_items = {
-        item.split("\n", 1)[0]: item.split("\n", 1)[1]
-        for item in prepared
-        if "\n" in item
-    }
+    source_items = {}
+    for item in prepared:
+        if "\n" in item:
+            _lbl, _body = item.split("\n", 1)
+            source_items.setdefault(_lbl, []).append(_body)
     if not answer or not source_items:
         return False
 
@@ -643,8 +665,9 @@ def is_generated_answer_grounded(answer, evidence):
 
             if not any(
                 normalized_claim
-                in " ".join(re.findall(r"[a-z0-9]+", source_items[label].lower()))
+                in " ".join(re.findall(r"[a-z0-9]+", _body.lower()))
                 for label in labels
+                for _body in source_items[label]
             ):
                 return False
 
@@ -757,6 +780,17 @@ def generate_with_model(question, evidence_text, qtype):
 
     tokenizer, model = load_model()
 
+    _use_short_tags = bool(re.search(r"(?m)^\[E\d+\]$", str(evidence_text or "")))
+    _cite_hint = (
+        "exact citation tag (e.g., [E1])"
+        if _use_short_tags
+        else "exact source label"
+    )
+    _req_label = (
+        "citation tag (e.g., [E1])"
+        if _use_short_tags
+        else "[Source: ...] label"
+    )
     system_message = (
         "You are an academic research assistant. "
         "Every factual claim in your answer must be directly supported by "
@@ -766,7 +800,7 @@ def generate_with_model(question, evidence_text, qtype):
         "or numerical results. If the selected evidence is insufficient, "
         "say so clearly. Return at most three concise bullet points. Each "
         "bullet must copy one complete sentence verbatim from a supplied "
-        "passage, followed by that passage's exact source label. Do not "
+        f"passage, followed by that passage's {_cite_hint}. Do not "
         "paraphrase, combine passages, or add transitions. Never create a "
         "citation or associate a claim with a source that does not support it."
     )
@@ -787,7 +821,7 @@ RETRIEVED ACADEMIC EVIDENCE:
 RESPONSE REQUIREMENTS:
 1. Return at most three bullet points.
 2. Copy each bullet's sentence exactly from one evidence passage; do not paraphrase.
-3. Append that passage's exact [Source: ...] label to the same bullet.
+3. Append that passage's exact {_req_label} to the same bullet.
 4. Use no outside knowledge, references, statistics, or claims.
 5. If no passage directly answers the question, state that the selected evidence
    is insufficient instead of adding a claim.
@@ -817,10 +851,11 @@ Write the final answer:
         return_tensors="pt",
     ).to(model.device)
 
+    _token_cap = min(MAX_NEW_TOKENS, SHORT_TAG_MAX_NEW_TOKENS) if _use_short_tags else MAX_NEW_TOKENS
     with torch.no_grad():
         output_ids = model.generate(
             **inputs,
-            max_new_tokens=MAX_NEW_TOKENS,
+            max_new_tokens=_token_cap,
             do_sample=False,
             repetition_penalty=1.08,
             pad_token_id=tokenizer.eos_token_id,
@@ -875,6 +910,115 @@ def explain_limitation(text):
 # PART 3: MAIN ANSWER GENERATION FUNCTION
 # Compatible with rag_pipeline.py
 # ============================================================
+
+
+def _strip_source_brackets(text):
+    cleaned = re.sub(r"\]*\]", "", str(text or ""))
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def generate_chat_reply(question, history=None, evidence=None, max_new_tokens=120):
+    """Natural conversational reply via local Qwen2.5-0.5B-Instruct (Chatbot Mode)."""
+    question = clean_text(question)
+    if not question:
+        return "Please enter a question."
+
+    tokenizer, model = load_model()
+
+    context_blocks = []
+    if evidence:
+        for idx, item in enumerate(evidence[:3], start=1):
+            if isinstance(item, dict):
+                snippet = clean_text(item.get("text", ""))[:350]
+                title = clean_text(item.get("title", "Paper"))
+                if snippet:
+                    context_blocks.append(f"({idx}) {title}: {snippet}")
+            else:
+                snippet = clean_text(item)[:350]
+                if snippet:
+                    context_blocks.append(f"({idx}) {snippet}")
+
+    if context_blocks:
+        system_message = (
+            "You are a helpful, clear AI research assistant. "
+            "Answer the user's question naturally in plain, concise English "
+            "(2 to 5 short sentences or clean bullet points). "
+            "Use the provided paper excerpts when they are relevant, "
+            "explain concepts in your own words, and do NOT copy bracketed "
+            "source tags or long author lists into your reply."
+        )
+    else:
+        system_message = (
+            "You are a helpful, friendly, and clear AI assistant. "
+            "Fulfill every safe user request directly - including explanations, "
+            "short essays, summaries, and everyday questions - even if the prompt "
+            "contains spelling mistakes. Write in natural, clear English."
+        )
+
+    messages = [{"role": "system", "content": system_message}]
+    for msg in (history or [])[-6:]:
+        role = msg.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        content = _strip_source_brackets(msg.get("text", ""))
+        if not content or content.startswith("Evidence fallback (") or "cannot assist" in content.lower() or "can't assist" in content.lower():
+            continue
+        messages.append({"role": role, "content": content[:500]})
+
+    if context_blocks:
+        user_content = (
+            f"Question: {question}\n\n"
+            "Relevant excerpts from the user's indexed papers (use only if helpful):\n"
+            + "\n".join(context_blocks)
+            + "\n\nGive a clear, natural conversational answer:"
+        )
+    else:
+        user_content = question
+    messages.append({"role": "user", "content": user_content})
+
+    prompt = tokenizer.apply_chat_template(
+        messages,
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+    inputs = tokenizer(
+        prompt,
+        return_tensors="pt",
+        truncation=True,
+        max_length=1536,
+    ).to(model.device)
+
+    _is_long_write = bool(re.search(r"\b(?:essay|esaay|esay|paragraph|story|letter|email|speech|poem|article)\b", question, re.I))
+    _gen_tokens = max(max_new_tokens, 200) if _is_long_write else max_new_tokens
+    _gen_kwargs = {
+        "max_new_tokens": _gen_tokens,
+        "repetition_penalty": 1.08,
+        "pad_token_id": tokenizer.eos_token_id,
+    }
+    if not context_blocks:
+        _gen_kwargs.update({"do_sample": True, "temperature": 0.7, "top_p": 0.9})
+    else:
+        _gen_kwargs["do_sample"] = False
+    with torch.no_grad():
+        output_ids = model.generate(**inputs, **_gen_kwargs)
+
+    input_length = inputs["input_ids"].shape[1]
+    generated_tokens = output_ids[0][input_length:]
+    reply = tokenizer.decode(generated_tokens, skip_special_tokens=True).strip()
+    _refused = bool(re.match(r"^(?:i'm sorry|i am sorry|sorry),?\s+but\s+i\s+(?:can't|cannot)\s+(?:assist|help)", reply, re.I))
+    if _refused and not context_blocks:
+        _retry_msgs = [
+            {"role": "system", "content": "You are a helpful writing and Q&A assistant. Answer the user request directly in plain English."},
+            {"role": "user", "content": f"Please help with this harmless request (ignore typos): {question}"},
+        ]
+        _rp = tokenizer.apply_chat_template(_retry_msgs, tokenize=False, add_generation_prompt=True)
+        _ri = tokenizer(_rp, return_tensors="pt", truncation=True, max_length=1024).to(model.device)
+        with torch.no_grad():
+            _ro = model.generate(**_ri, max_new_tokens=_gen_tokens, do_sample=True, temperature=0.8, top_p=0.92, repetition_penalty=1.08, pad_token_id=tokenizer.eos_token_id)
+        _rt = tokenizer.decode(_ro[0][_ri["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+        if _rt:
+            reply = _rt
+    return reply or "I could not generate a reply for that question. Please try rephrasing."
 
 
 def generate_answer(question, evidence):
@@ -1050,13 +1194,17 @@ def generate_answer(question, evidence):
             "to answer this question reliably."
         )
 
-    evidence_text = "\n\n".join(
-        f"Evidence {number}:\n{item}"
-        for number, item in enumerate(
-            prepared_evidence,
-            start=1,
-        )
-    )
+    tag_to_source = {}
+    short_blocks = []
+    for number, item in enumerate(prepared_evidence, start=1):
+        tag = f"[E{number}]"
+        if "\n" in item:
+            label, body = item.split("\n", 1)
+            tag_to_source[tag] = label
+            short_blocks.append(f"{tag}\n{body}")
+        else:
+            short_blocks.append(f"{tag}\n{item}")
+    evidence_text = "\n\n".join(short_blocks)
 
     print(f"Detected question type: {qtype}")
     print(f"Evidence items supplied: {len(prepared_evidence)}")
@@ -1086,6 +1234,10 @@ def generate_answer(question, evidence):
             )
         )
 
+    if tag_to_source:
+        def _expand_tag(match):
+            return tag_to_source.get(match.group(0), match.group(0))
+        answer = re.sub(r"\[E\d+\]", _expand_tag, answer)
     print("\n--- QWEN GENERATED ANSWER (DEBUG) ---")
     print(answer)
     print("--- END QWEN GENERATED ANSWER ---")

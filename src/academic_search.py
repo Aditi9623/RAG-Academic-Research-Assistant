@@ -921,17 +921,51 @@ _FAST_FIELD_PATTERNS = {
 }
 
 _GAP_INDICATOR_RE = re.compile(
-    r"\b(?:challenge\w*|limitation\w*|difficult\w*|uncertain|remain\w*|lack\w*|future|"
-    r"problem\w*|issue\w*|need\w*|no consistent|room for improvement|cannot|"
-    r"elud\w*|dodge|arms race|further investigation|warrants? further|large dataset|"
-    r"reasonable sized|different|vary|inconsistent|unseen|fail\w*|unable|gap\w*)\b",
+    r"\b(?:limitation\w*|however|nevertheless|cannot(?:\s+\w+)?|unable\s+to|"
+    r"fail(?:s|ed)?\s+to|struggle\w*|lack(?:s|ing)?\s+(?:of|the|reliability)|"
+    r"no consistent|room for improvement|further investigation|warrants?\s+further|"
+    r"arms race|dodge|elud\w*|underexplored|remains?\s+un(?:clear|explored|solved)|"
+    r"not\s+yet\s+ready|degrade\w*|drops?\s+(?:sharply|significantly)|"
+    r"poor\s+(?:generalization|performance)|unseen|inconsistent|"
+    r"future\s+(?:work|research|direction\w*)|gap\w*|drawback\w*|shortcoming\w*)\b",
     re.IGNORECASE,
 )
 
+_GAP_NOISE_EXCLUDE_RE = re.compile(
+    r"\b(?:result(?:s)?\s+(?:show|shows|indicate|demonstrate)|achieves?\s+high\s+accuracy|"
+    r"proposed\s+model\s+yields|big\s+challenge\s+and\s+has\s+high\s+demand|"
+    r"high\s+demand\s+in\s+digital\s+forensics|nowadays|cybercrime\w*|blackmail\w*|"
+    r"preservation\s+of\s+public\s+trust|manipulating\s+public\s+opinion|"
+    r"trained\s+using\s+the\s+binary\s+cross[- ]entropy|"
+    r"higher\s+accuracy\s+and\s+stability)\b",
+    re.IGNORECASE,
+)
+
+_GAP_CONTRAST_OVERRIDE_RE = re.compile(
+    r"\b(?:however|although|cannot|unable\s+to|fails?\s+to|currently\s+lack|degrades?)\b",
+    re.IGNORECASE,
+)
+
+_SUP_GLITCH_RE = re.compile(
+    r"\b(AttGAN|GDWCT|StarGAN|StyleGAN2?|CycleGAN|BigGAN|ProGAN|FaceForensics|Celeb-DF|DFDC|Deepfakes?)"
+    r"([a-d])(?=real|fake|images?|datasets?|and\b|[\s,.;:)\]]|$)"
+)
+
+
+def _clean_sup_artifacts(text):
+    s = str(text or "")
+    if not s:
+        return s
+    def _repl(m):
+        word = m.group(1)
+        end = m.end()
+        return f"{word} " if (end < len(s) and s[end].isalpha()) else word
+    return _SUP_GLITCH_RE.sub(_repl, s)
+
+
 _GAP_THEMES = {
     "Cross-dataset / generator generalization": re.compile(
-        r"\b(?:generaliz\w*|no consistent|unseen|cross[- ]dataset|stylegan2?|"
-        r"various categories|multiple sources|arms race|elud\w*|dodge)\b",
+        r"\b(?:cross[- ]dataset|unseen|no consistent|generaliz\w+|arms race|elud\w*|dodge)\b",
         re.IGNORECASE,
     ),
     "Temporal / inter-frame and multimodal coverage": re.compile(
@@ -939,20 +973,19 @@ _GAP_THEMES = {
         re.IGNORECASE,
     ),
     "Evaluation benchmarks and metric consistency": re.compile(
-        r"\b(?:benchmark\w*|evaluation|metric\w*|standardiz\w*|compar\w*|faithfulness)\b",
+        r"\b(?:benchmark\w*|metric\w*|standardiz\w*|inconsistent|warrants? further)\b",
         re.IGNORECASE,
     ),
     "Dataset scale and training dependency": re.compile(
-        r"\b(?:large dataset|reasonable sized|data scarcity|training data|fast convergence)\b",
+        r"\b(?:large dataset|reasonable sized|data scarcity|insufficient data|limited dataset)\b",
         re.IGNORECASE,
     ),
     "Adversarial robustness, noise and evasion": re.compile(
-        r"\b(?:arms race|dodge|elud\w*|robust\w*|noise|noisy|subtle|adversarial|indistinguishable)\b",
+        r"\b(?:arms race|dodge|elud\w*|adversarial|noise|noisy|compression|jpeg|evasion|robust\w*)\b",
         re.IGNORECASE,
     ),
     "Security, privacy and real-world misuse": re.compile(
-        r"\b(?:security|privacy|cybercrime\w*|identity (?:theft|fraud)|misinformation|"
-        r"fraud|blackmail\w*|digital forensics|prompt injection|data leakage)\b",
+        r"\b(?:security|privacy|prompt injection|data leakage|vulnerability|vulnerabilities)\b",
         re.IGNORECASE,
     ),
 }
@@ -1168,34 +1201,161 @@ def build_discovery_markdown(topic, papers):
     return "\n".join(out)
 
 
+_FAST_RESULT_RE = re.compile(
+    r"\b(?:experimental results?|results? (?:show|indicate|demonstrate)|achiev(?:e|es|ed|ing)|"
+    r"outperform(?:s|ed|ing)|beating|higher accuracy|scores?\s+(?:relatively\s+)?high|"
+    r"auc\s+of|accuracy\s+(?:rate\s+)?of|precision\s+(?:score\s+|of)?\d|"
+    r"recall\s+(?:value\s+|of)?\d|f1\s*(?:score)?\s*(?:of|is|=)?\s*\d|"
+    r"equal error rate|eer\s+of)\b",
+    re.IGNORECASE,
+)
+_FAST_TRAIN_PLAN_RE = re.compile(
+    r"\b(?:trained using|loss function|binary cross[- ]entropy|optimizer|adam optimizer|"
+    r"we evaluate each|evaluate each model|is used to train|hyperparameter\w*)\b",
+    re.IGNORECASE,
+)
+_FAST_BG_RE = re.compile(
+    r"\b(?:nowadays|increasingly digital|day to day life|big challenge and has high demand|"
+    r"high demand in digital forensics|substantial challenges to the integrity|"
+    r"preservation of public trust|manipulating public opinion|spreading misinformation|"
+    r"celebrity fake|cybercrime\w*|blackmail\w*|become a critical research area|"
+    r"growing sophistication|highlights the complexities and challenges)\b",
+    re.IGNORECASE,
+)
+_FAST_REAL_LIMIT_RE = re.compile(
+    r"\b(?:however|although|currently lack|lack(?:s|ing)?\s+the\s+|limited\s+(?:by|to)|"
+    r"limitation\w*|struggle\w*|fails?\s+to|cannot|unable\s+to|shortcoming\w*|drawback\w*|"
+    r"degrade\w*|drops?\s+(?:sharply|significantly)|poor\s+(?:generalization|performance)|"
+    r"warrants?\s+further|further\s+(?:investigation|work|research)|"
+    r"future\s+(?:work|research|direction)|not\s+yet\s+ready|remains?\s+a\s+challenge|"
+    r"unseen|cross[- ]dataset|generaliz\w+\s+to)\b",
+    re.IGNORECASE,
+)
+_FAST_STRONG_LIMIT_RE = re.compile(
+    r"\b(?:however|although|currently lack|limitation\w*|degrade\w*|drops?\s+sharply|"
+    r"fails?\s+to|shortcoming\w*|drawback\w*|warrants?\s+further|future\s+(?:work|research))\b",
+    re.IGNORECASE,
+)
+_FAST_FINDING_CONCL_RE = re.compile(
+    r"\b(?:these insights imply|findings suggest|our findings|conclude\w*|"
+    r"demonstrates? higher|currently lack the reliability|hold promise)\b",
+    re.IGNORECASE,
+)
+_FAST_ARCH_RE = re.compile(
+    r"\b(?:we implement|we train|we follow|is fine[- ]tuned|fine[- ]tuned|hybrid|"
+    r"vit|yolov\d|d-cnn|vgg16|mobilenet|resnet|efficientnet\w*|cnn|cnns|lstm|"
+    r"dinov2|aimv2|openclip|adam|binary cross[- ]entropy|bce|binary classification|"
+    r"ensemble|re-scaled|trained using)\b",
+    re.IGNORECASE,
+)
+
+
 def _pick_fast_field(sents, field_name, used_idxs=None, max_sents=2):
     if not sents:
         return [], "Not available (no indexed abstract)"
     pat = _FAST_FIELD_PATTERNS[field_name]
+    blocked = set(used_idxs or ())
     cands = []
     for i, s in enumerate(sents):
-        if field_name == "Metrics / Findings" and _NOISY_BG_RE.search(s):
+        if i in blocked:
             continue
+        if field_name == "Metrics / Findings":
+            if _NOISY_BG_RE.search(s):
+                continue
+            has_num_metric = bool(re.search(
+                r"\d+(?:\.\d+)?\s*%|\b(?:auc|eer|f1|precision|recall|accuracy)\b[^.]{0,25}\b\d",
+                s, re.IGNORECASE,
+            ))
+            if _FAST_TRAIN_PLAN_RE.search(s) and not has_num_metric:
+                continue
+            if not has_num_metric and not _FAST_RESULT_RE.search(s) and not _FAST_FINDING_CONCL_RE.search(s):
+                continue
+        elif field_name == "Problem":
+            if _FAST_RESULT_RE.search(s) or _FAST_TRAIN_PLAN_RE.search(s) or _FAST_FINDING_CONCL_RE.search(s):
+                continue
+        elif field_name == "Methodology":
+            if _FAST_RESULT_RE.search(s) and not _FAST_TRAIN_PLAN_RE.search(s):
+                continue
+            if _FAST_FINDING_CONCL_RE.search(s):
+                continue
+            if _FAST_BG_RE.search(s) and not _FAST_ARCH_RE.search(s):
+                continue
+            if not _FAST_ARCH_RE.search(s) and not _FAST_TRAIN_PLAN_RE.search(s):
+                continue
+        elif field_name == "Objectives":
+            if _FAST_RESULT_RE.search(s) or _FAST_TRAIN_PLAN_RE.search(s) or _FAST_FINDING_CONCL_RE.search(s):
+                continue
+            if _FAST_BG_RE.search(s):
+                continue
+        elif field_name == "Datasets":
+            if _FAST_RESULT_RE.search(s) and not re.search(
+                r"\b(?:we use the|dataset based on|assembled benchmark)\b", s, re.IGNORECASE
+            ):
+                continue
+            if _FAST_BG_RE.search(s):
+                continue
+        elif field_name == "Limitations / Gaps":
+            if _FAST_RESULT_RE.search(s) and not _FAST_REAL_LIMIT_RE.search(s):
+                continue
+            if not _FAST_REAL_LIMIT_RE.search(s):
+                continue
+            if _FAST_BG_RE.search(s) and not _FAST_STRONG_LIMIT_RE.search(s):
+                continue
+
         hits = len(pat.findall(s))
+        if field_name == "Metrics / Findings" and not hits:
+            if _FAST_RESULT_RE.search(s) or _FAST_FINDING_CONCL_RE.search(s):
+                hits = 1
+        elif field_name == "Limitations / Gaps" and not hits:
+            if _FAST_REAL_LIMIT_RE.search(s):
+                hits = 1
+        elif field_name == "Methodology" and not hits:
+            if _FAST_ARCH_RE.search(s) or _FAST_TRAIN_PLAN_RE.search(s):
+                hits = 1
         if not hits:
             continue
+
         bonus = 0.0
         penalty = 0.0
-        if used_idxs and i in used_idxs and field_name == "Methodology":
-            penalty += 1.5
-        if field_name == "Metrics / Findings" and re.search(r"\d+(?:\.\d+)?\s*%|\b0\.\d+", s):
-            bonus += 2.0
+        if field_name == "Metrics / Findings":
+            if re.search(r"\d+(?:\.\d+)?\s*%|\b0\.\d+", s):
+                bonus += 2.5
+            if _FAST_RESULT_RE.search(s):
+                bonus += 1.5
+            if _FAST_FINDING_CONCL_RE.search(s):
+                bonus += 1.0
         elif field_name == "Methodology":
+            if _FAST_ARCH_RE.search(s):
+                bonus += 2.5
+            if _FAST_TRAIN_PLAN_RE.search(s):
+                bonus += 1.5
+            if re.search(r"\b(?:warrants? further|in line with prior)\b", s, re.IGNORECASE):
+                penalty += 2.0
+        elif field_name == "Problem":
+            if _FAST_BG_RE.search(s):
+                bonus += 1.5
+        elif field_name == "Objectives":
             if re.search(
-                r"\b(?:we implement|we train|we follow|is fine[- ]tuned|fine[- ]tuned|"
-                r"hybrid|vit|yolov\d|d-cnn|vgg16|mobilenet|resnet|custom cnn|adam|"
-                r"binary classification|re-scaled)\b",
+                r"\b(?:primary aim|aim of|objective|purpose of|this study (?:presents|conducts|proposes)|"
+                r"zero[- ]shot evaluation|in this paper, we|we introduce|we propose)\b",
                 s, re.IGNORECASE,
             ):
                 bonus += 2.0
-            if re.search(r"\b(?:warrants? further|in line with prior)\b", s, re.IGNORECASE):
-                penalty += 1.0
-        cands.append((hits + bonus - penalty, -i, i, s))
+        elif field_name == "Datasets":
+            if re.search(
+                r"\b(?:df-wild|faceforensics|celeb-df|dfdc|ff\+\+|wilddeepfake|"
+                r"dataset based on|assembled benchmark|ieee sp cup)\b",
+                s, re.IGNORECASE,
+            ):
+                bonus += 2.0
+        elif field_name == "Limitations / Gaps":
+            if _FAST_STRONG_LIMIT_RE.search(s):
+                bonus += 2.5
+
+        score = hits + bonus - penalty
+        if score <= 0:
+            continue
+        cands.append((score, -i, i, s))
     if not cands:
         return [], "Not reported in abstract"
     cands.sort(reverse=True)
@@ -1237,7 +1397,7 @@ def extract_fast_abstract_analysis(papers, topic="", question=""):
         pid = paper_id_for_record(p)
         meta = classify_record_type(p)
         pr = compute_priority_info(p, max_relevance=max_rel)
-        clean_abs = clean_discovery_abstract(p.get("abstract"))
+        clean_abs = _clean_sup_artifacts(clean_discovery_abstract(p.get("abstract")))
         sents = _split_abstract_sentences(clean_abs)
         status = "abstract_only" if clean_abs else "unavailable"
         err_msg = "" if clean_abs else "No indexed abstract was returned by the scholarly index."
@@ -1269,12 +1429,18 @@ def extract_fast_abstract_analysis(papers, topic="", question=""):
         else:
             errors.append(f"{rec['title']}: no indexed abstract available (skipped from text extraction).")
 
-        p_idxs, problem_txt = _pick_fast_field(sents, "Problem", max_sents=1)
-        o_idxs, obj_txt = _pick_fast_field(sents, "Objectives", max_sents=1)
-        m_idxs, meth_txt = _pick_fast_field(sents, "Methodology", used_idxs=set(o_idxs), max_sents=1)
-        d_idxs, data_txt = _pick_fast_field(sents, "Datasets", max_sents=1)
-        f_idxs, metrics_txt = _pick_fast_field(sents, "Metrics / Findings", max_sents=1)
-        l_idxs, lim_txt = _pick_fast_field(sents, "Limitations / Gaps", max_sents=1)
+        _used = set()
+        f_idxs, metrics_txt = _pick_fast_field(sents, "Metrics / Findings", used_idxs=_used, max_sents=1)
+        _used.update(f_idxs)
+        m_idxs, meth_txt = _pick_fast_field(sents, "Methodology", used_idxs=_used, max_sents=2)
+        _used.update(m_idxs)
+        d_idxs, data_txt = _pick_fast_field(sents, "Datasets", used_idxs=_used, max_sents=1)
+        _used.update(d_idxs)
+        l_idxs, lim_txt = _pick_fast_field(sents, "Limitations / Gaps", used_idxs=_used, max_sents=1)
+        _used.update(l_idxs)
+        o_idxs, obj_txt = _pick_fast_field(sents, "Objectives", used_idxs=_used, max_sents=1)
+        _used.update(o_idxs)
+        p_idxs, problem_txt = _pick_fast_field(sents, "Problem", used_idxs=_used, max_sents=1)
 
         row = {
             "index": idx,
@@ -1348,7 +1514,9 @@ def extract_fast_abstract_analysis(papers, topic="", question=""):
                         "citation": cite,
                         "label": "Explicit gap phrase in abstract; verify full paper.",
                     })
-                if _GAP_INDICATOR_RE.search(s):
+                if _GAP_INDICATOR_RE.search(s) and not (
+                    _GAP_NOISE_EXCLUDE_RE.search(s) and not _GAP_CONTRAST_OVERRIDE_RE.search(s)
+                ):
                     for theme_name, theme_re in _GAP_THEMES.items():
                         if theme_re.search(s):
                             theme_matches[theme_name].setdefault(
