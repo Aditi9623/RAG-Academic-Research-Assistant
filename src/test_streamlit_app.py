@@ -7,6 +7,10 @@ from streamlit.testing.v1 import AppTest
 
 def test_cached_pipeline_loader_initializes_deferred_models(monkeypatch):
     import app as app_module
+    import streamlit as _st
+    from streamlit.delta_generator_singletons import context_dg_stack as _dg_stack
+    _st._main._form_data = None
+    for _dg in _dg_stack.get(): _dg._form_data = None
     import src.rag_pipeline as pipeline
 
     initialized = []
@@ -138,6 +142,10 @@ def test_app_multistep_workbench_with_mocked_external_content(monkeypatch):
     # from another AppTest. Clear this zero-argument loader cache so this test
     # exercises the mocked generator and reranker above.
     import app as app_module
+    import streamlit as _st
+    from streamlit.delta_generator_singletons import context_dg_stack as _dg_stack
+    _st._main._form_data = None
+    for _dg in _dg_stack.get(): _dg._form_data = None
     app_module.load_models.clear()
 
     project_root = Path(__file__).resolve().parent.parent
