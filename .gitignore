@@ -73,3 +73,7 @@ dataset/processed/*_without_P009.*
 
 # Raw source PDFs kept locally
 dataset/papers/*.pdf
+
+# Local chat history
+chat_history.json
+chat_history.json.tmp

@@ -47,6 +47,54 @@ def normalize_text(text):
     return text.strip()
 
 
+def safe_str(value):
+    """Coerce any API field to a clean string; None/NaN become ""."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value != value:  # NaN
+        return ""
+    if isinstance(value, (list, tuple, set)):
+        return ", ".join(safe_str(v) for v in value if safe_str(v))
+    text = str(value).strip()
+    return "" if text.casefold() in {"nan", "none", "nat"} else text
+
+
+def safe_float(value, default=0.0):
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return default
+    return out if out == out else default  # NaN guard
+
+
+_RECORD_TEXT_FIELDS = (
+    "openalex_id", "title", "authors", "doi", "url", "pdf_url",
+    "abstract", "source_database", "discovery_status",
+    "download_status", "processing_status", "relevance_category",
+)
+
+
+def sanitize_paper_record(paper):
+    """Return a copy with every known field coerced to a safe type.
+
+    OpenAlex/Crossref records often carry None for doi/pdf_url/year/
+    authors/abstract. Sanitizing at ingestion means downstream regex
+    and text cleaning never receive None, however many papers the
+    user selects.
+    """
+    rec = dict(paper) if isinstance(paper, dict) else {}
+    for field in _RECORD_TEXT_FIELDS:
+        if field in rec:
+            rec[field] = safe_str(rec.get(field))
+    year = rec.get("year")
+    try:
+        rec["year"] = int(year) if safe_str(year) else ""
+    except (TypeError, ValueError):
+        rec["year"] = safe_str(year)
+    rec["relevance_score"] = safe_float(rec.get("relevance_score"))
+    return rec
+
+
 def clean_discovery_abstract(text):
     """Remove common OpenAlex/Crossref markup noise without altering wording."""
     if not text:
@@ -119,8 +167,8 @@ def remove_duplicate_papers(papers):
     def has_value(value):
         return value is not None and str(value).strip().casefold() not in {"", "nan", "none"}
 
-    for source in papers:
-        paper = dict(source)
+    for source in papers or []:
+        paper = sanitize_paper_record(source)
         title = paper.get("title") or ""
         normalized_title = get_title_key(title)
         normalized_doi = doi_key(paper.get("doi"))
@@ -441,24 +489,14 @@ def rank_papers(
     # Sort by relevance
     # --------------------------------------------------------
 
-    unique_papers.sort(
-        key=lambda paper:
-            (
-                paper.get(
-                    "relevance_score",
-                    0
-                ),
+    def _rank_key(paper):
+        try:
+            year_num = int(paper.get("year") or 0)
+        except (TypeError, ValueError):
+            year_num = 0
+        return (safe_float(paper.get("relevance_score")), year_num)
 
-                # Prefer newer papers when
-                # relevance is similar
-                paper.get(
-                    "year",
-                    0
-                ) or 0
-            ),
-
-        reverse=True
-    )
+    unique_papers.sort(key=_rank_key, reverse=True)
 
     # --------------------------------------------------------
     # Keep final number
@@ -996,7 +1034,7 @@ def compute_priority_info(paper, max_relevance=0):
     meta = classify_record_type(paper)
     has_abs = bool(clean_discovery_abstract((paper or {}).get("abstract")))
     has_pdf = str((paper or {}).get("pdf_url") or "").startswith("http")
-    rel = float((paper or {}).get("relevance_score") or 0)
+    rel = safe_float((paper or {}).get("relevance_score"))
     if max_relevance and max_relevance > 0:
         rel_pts = round(10 * min(1.0, rel / float(max_relevance)))
     else:
@@ -1034,10 +1072,10 @@ def compute_priority_info(paper, max_relevance=0):
 
 def sort_papers_by_priority(papers):
     """Return a shallow-copied list sorted High -> Medium -> Low priority."""
-    items = [dict(x) for x in (papers or [])]
+    items = [sanitize_paper_record(x) for x in (papers or [])]
     if not items:
         return []
-    max_rel = max(float(x.get("relevance_score") or 0) for x in items)
+    max_rel = max((safe_float(x.get("relevance_score")) for x in items), default=0)
 
     def _year_num(val):
         try:
@@ -1055,7 +1093,7 @@ def sort_papers_by_priority(papers):
         key=lambda x: (
             x.get("priority_rank", 1),
             x.get("priority_score", 0),
-            float(x.get("relevance_score") or 0),
+            safe_float(x.get("relevance_score")),
             _year_num(x.get("year")),
         ),
         reverse=True,
@@ -1091,8 +1129,8 @@ def extract_abstract_excerpt(abstract, max_chars=220):
 
 def build_discovery_rows(papers):
     """Normalize discovered records into priority-aware literature table rows."""
-    items = list(papers or [])
-    max_rel = max((float(p.get("relevance_score") or 0) for p in items), default=0)
+    items = [sanitize_paper_record(p) for p in (papers or [])]
+    max_rel = max((safe_float(p.get("relevance_score")) for p in items), default=0)
     rows = []
     for idx, paper in enumerate(items, start=1):
         meta = classify_record_type(paper)
@@ -1373,7 +1411,7 @@ def extract_fast_abstract_analysis(papers, topic="", question=""):
     )
 
     sorted_input = sort_papers_by_priority(papers)
-    max_rel = max((float(p.get("relevance_score") or 0) for p in sorted_input), default=0)
+    max_rel = max((safe_float(p.get("relevance_score")) for p in sorted_input), default=0)
 
     papers_out = []
     chunks = []
@@ -1394,135 +1432,141 @@ def extract_fast_abstract_analysis(papers, topic="", question=""):
     )
 
     for idx, p in enumerate(sorted_input, start=1):
-        pid = paper_id_for_record(p)
-        meta = classify_record_type(p)
-        pr = compute_priority_info(p, max_relevance=max_rel)
-        clean_abs = _clean_sup_artifacts(clean_discovery_abstract(p.get("abstract")))
-        sents = _split_abstract_sentences(clean_abs)
-        status = "abstract_only" if clean_abs else "unavailable"
-        err_msg = "" if clean_abs else "No indexed abstract was returned by the scholarly index."
+        try:
+            pid = paper_id_for_record(p)
+            meta = classify_record_type(p)
+            pr = compute_priority_info(p, max_relevance=max_rel)
+            clean_abs = _clean_sup_artifacts(clean_discovery_abstract(p.get("abstract")))
+            sents = _split_abstract_sentences(clean_abs)
+            status = "abstract_only" if clean_abs else "unavailable"
+            err_msg = "" if clean_abs else "No indexed abstract was returned by the scholarly index."
 
-        rec = dict(p)
-        rec.update({
-            "paper_id": pid,
-            "title": str(p.get("title") or "Untitled").strip(),
-            "abstract": clean_abs,
-            "content_status": status,
-            "content_error": err_msg,
-        })
-        papers_out.append(rec)
-
-        chunk = None
-        if clean_abs:
-            chunk = {
+            rec = dict(p)
+            rec.update({
                 "paper_id": pid,
-                "chunk_id": f"{pid}_abstract",
-                "page": 0,
-                "text": clean_abs,
-                "citation": f"[{pid}, abstract]",
+                "title": str(p.get("title") or "Untitled").strip(),
+                "abstract": clean_abs,
+                "content_status": status,
+                "content_error": err_msg,
+            })
+            papers_out.append(rec)
+
+            chunk = None
+            if clean_abs:
+                chunk = {
+                    "paper_id": pid,
+                    "chunk_id": f"{pid}_abstract",
+                    "page": 0,
+                    "text": clean_abs,
+                    "citation": f"[{pid}, abstract]",
+                    "title": rec["title"],
+                    "content_status": "abstract_only",
+                    "content_type": "abstract_only",
+                    "doi": _norm_doi_url(p.get("doi")),
+                }
+                chunks.append(chunk)
+            else:
+                errors.append(f"{rec['title']}: no indexed abstract available (skipped from text extraction).")
+
+            _used = set()
+            f_idxs, metrics_txt = _pick_fast_field(sents, "Metrics / Findings", used_idxs=_used, max_sents=1)
+            _used.update(f_idxs)
+            m_idxs, meth_txt = _pick_fast_field(sents, "Methodology", used_idxs=_used, max_sents=2)
+            _used.update(m_idxs)
+            d_idxs, data_txt = _pick_fast_field(sents, "Datasets", used_idxs=_used, max_sents=1)
+            _used.update(d_idxs)
+            l_idxs, lim_txt = _pick_fast_field(sents, "Limitations / Gaps", used_idxs=_used, max_sents=1)
+            _used.update(l_idxs)
+            o_idxs, obj_txt = _pick_fast_field(sents, "Objectives", used_idxs=_used, max_sents=1)
+            _used.update(o_idxs)
+            p_idxs, problem_txt = _pick_fast_field(sents, "Problem", used_idxs=_used, max_sents=1)
+
+            row = {
+                "index": idx,
+                "paper_id": pid,
                 "title": rec["title"],
-                "content_status": "abstract_only",
-                "content_type": "abstract_only",
+                "authors": str(p.get("authors") or "Not provided").strip(),
+                "year": str(p.get("year") or "Not provided").strip(),
+                "source": str(p.get("source_database") or "Scholarly index").strip(),
+                "record_type": meta["label"],
+                "priority_tier": pr["priority_tier"],
+                "priority_score": pr["priority_score"],
                 "doi": _norm_doi_url(p.get("doi")),
+                "pdf_url": str(p.get("pdf_url") or "").strip(),
+                "abstract_status": "Indexed" if clean_abs else "Missing",
+                "Problem": problem_txt,
+                "Objectives": obj_txt,
+                "Methodology": meth_txt,
+                "Datasets": data_txt,
+                "Metrics / Findings": metrics_txt,
+                "Limitations / Gaps": lim_txt,
+                "clean_abstract": clean_abs,
             }
-            chunks.append(chunk)
-        else:
-            errors.append(f"{rec['title']}: no indexed abstract available (skipped from text extraction).")
+            paper_rows.append(row)
 
-        _used = set()
-        f_idxs, metrics_txt = _pick_fast_field(sents, "Metrics / Findings", used_idxs=_used, max_sents=1)
-        _used.update(f_idxs)
-        m_idxs, meth_txt = _pick_fast_field(sents, "Methodology", used_idxs=_used, max_sents=2)
-        _used.update(m_idxs)
-        d_idxs, data_txt = _pick_fast_field(sents, "Datasets", used_idxs=_used, max_sents=1)
-        _used.update(d_idxs)
-        l_idxs, lim_txt = _pick_fast_field(sents, "Limitations / Gaps", used_idxs=_used, max_sents=1)
-        _used.update(l_idxs)
-        o_idxs, obj_txt = _pick_fast_field(sents, "Objectives", used_idxs=_used, max_sents=1)
-        _used.update(o_idxs)
-        p_idxs, problem_txt = _pick_fast_field(sents, "Problem", used_idxs=_used, max_sents=1)
-
-        row = {
-            "index": idx,
-            "paper_id": pid,
-            "title": rec["title"],
-            "authors": str(p.get("authors") or "Not provided").strip(),
-            "year": str(p.get("year") or "Not provided").strip(),
-            "source": str(p.get("source_database") or "Scholarly index").strip(),
-            "record_type": meta["label"],
-            "priority_tier": pr["priority_tier"],
-            "priority_score": pr["priority_score"],
-            "doi": _norm_doi_url(p.get("doi")),
-            "pdf_url": str(p.get("pdf_url") or "").strip(),
-            "abstract_status": "Indexed" if clean_abs else "Missing",
-            "Problem": problem_txt,
-            "Objectives": obj_txt,
-            "Methodology": meth_txt,
-            "Datasets": data_txt,
-            "Metrics / Findings": metrics_txt,
-            "Limitations / Gaps": lim_txt,
-            "clean_abstract": clean_abs,
-        }
-        paper_rows.append(row)
-
-        comp = {
-            "paper_id": pid,
-            "title": rec["title"],
-            "content_type": status,
-            "Objectives": [],
-            "Methodology": [],
-            "Models": [],
-            "Datasets": [],
-            "Evaluation metrics": [],
-            "Findings": [],
-            "Limitations": [],
-        }
-        if chunk is not None:
-            cite = f"[{pid}, abstract]"
-            picked_map = {
-                "Objectives": o_idxs,
-                "Methodology": m_idxs,
-                "Datasets": d_idxs,
-                "Metrics / Findings": f_idxs,
-                "Limitations / Gaps": l_idxs,
+            comp = {
+                "paper_id": pid,
+                "title": rec["title"],
+                "content_type": status,
+                "Objectives": [],
+                "Methodology": [],
+                "Models": [],
+                "Datasets": [],
+                "Evaluation metrics": [],
+                "Findings": [],
+                "Limitations": [],
             }
-            for src_key, dst_key in field_map_to_comp:
-                for si in picked_map[src_key]:
-                    comp[dst_key].append({
+            if chunk is not None:
+                cite = f"[{pid}, abstract]"
+                picked_map = {
+                    "Objectives": o_idxs,
+                    "Methodology": m_idxs,
+                    "Datasets": d_idxs,
+                    "Metrics / Findings": f_idxs,
+                    "Limitations / Gaps": l_idxs,
+                }
+                for src_key, dst_key in field_map_to_comp:
+                    for si in picked_map[src_key]:
+                        comp[dst_key].append({
+                            "quote": sents[si],
+                            "citation": cite,
+                            "evidence": chunk,
+                        })
+                for si in m_idxs:
+                    comp["Models"].append({
                         "quote": sents[si],
                         "citation": cite,
                         "evidence": chunk,
                     })
-            for si in m_idxs:
-                comp["Models"].append({
-                    "quote": sents[si],
-                    "citation": cite,
-                    "evidence": chunk,
-                })
-            for s in sents:
-                if AUTHOR_FUTURE_DIRECTION.search(s):
-                    future_directions.append({
-                        "quote": s,
-                        "evidence": chunk,
-                        "citation": cite,
-                        "label": "Author-stated future direction phrase in abstract; verify full paper.",
-                    })
-                if EXPLICIT_GAP.search(s):
-                    explicit_gaps.append({
-                        "quote": s,
-                        "evidence": chunk,
-                        "citation": cite,
-                        "label": "Explicit gap phrase in abstract; verify full paper.",
-                    })
-                if _GAP_INDICATOR_RE.search(s) and not (
-                    _GAP_NOISE_EXCLUDE_RE.search(s) and not _GAP_CONTRAST_OVERRIDE_RE.search(s)
-                ):
-                    for theme_name, theme_re in _GAP_THEMES.items():
-                        if theme_re.search(s):
-                            theme_matches[theme_name].setdefault(
-                                pid, {"citation": cite, "quote": s, "evidence": chunk}
-                            )
-        comparison_rows.append(comp)
+                for s in sents:
+                    if AUTHOR_FUTURE_DIRECTION.search(s):
+                        future_directions.append({
+                            "quote": s,
+                            "evidence": chunk,
+                            "citation": cite,
+                            "label": "Author-stated future direction phrase in abstract; verify full paper.",
+                        })
+                    if EXPLICIT_GAP.search(s):
+                        explicit_gaps.append({
+                            "quote": s,
+                            "evidence": chunk,
+                            "citation": cite,
+                            "label": "Explicit gap phrase in abstract; verify full paper.",
+                        })
+                    if _GAP_INDICATOR_RE.search(s) and not (
+                        _GAP_NOISE_EXCLUDE_RE.search(s) and not _GAP_CONTRAST_OVERRIDE_RE.search(s)
+                    ):
+                        for theme_name, theme_re in _GAP_THEMES.items():
+                            if theme_re.search(s):
+                                theme_matches[theme_name].setdefault(
+                                    pid, {"citation": cite, "quote": s, "evidence": chunk}
+                                )
+            comparison_rows.append(comp)
+
+        except Exception as _rec_error:  # one bad record never kills the run
+            _bad_title = safe_str((p or {}).get("title")) or f"Paper {idx}"
+            errors.append(f"{_bad_title}: skipped during analysis ({_rec_error}).")
+            continue
 
     inferred = []
     synthesized_gaps = []

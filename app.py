@@ -1,6 +1,9 @@
 import streamlit as st
+import json
 import os
 import time
+import uuid
+from datetime import datetime, timezone
 import pandas as pd
 import requests
 
@@ -105,6 +108,10 @@ st.markdown(
     [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { font-size: 1rem; margin: .2rem 0 .45rem; color: var(--research-navy); }
     [data-testid="stSidebar"] [data-testid="stMetric"] { padding: .45rem .7rem; box-shadow: none; }
     [data-testid="stSidebar"] [data-testid="stMetricValue"] { font-size: 1.5rem; }
+
+    /* ChatGPT-style chat history list in sidebar */
+    [data-testid="stSidebar"] div.stButton > button { justify-content: flex-start; text-align: left; min-height: 2.3rem; padding: .35rem .6rem; }
+    [data-testid="stSidebar"] div.stButton > button p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .84rem; }
 
     @media (max-width: 900px) { .block-container { padding: 3.5rem 1.3rem 2.5rem; } }
     @media (max-width: 700px) {
@@ -435,10 +442,239 @@ st.markdown(
     .sb-guide-src { color:#7dd3fc; font-size:0.71rem; }
     .qa-active-strip { font-size:0.8rem; color:#cbd5e1; background:rgba(19,28,49,0.72); border:1px solid #24324a; border-radius:0.45rem; padding:0.38rem 0.7rem; margin:0.1rem 0 0.65rem 0; }
     .qa-active-strip b { color:#5eead4; }
+
+    /* === UI Refresh: attractive, user-friendly layer === */
+    html { font-size: 17px; }
+    .stApp { background: radial-gradient(1100px 480px at 85% -10%, rgba(20,184,166,.14), transparent 60%), radial-gradient(900px 420px at -10% 0%, rgba(56,189,248,.10), transparent 55%), #0b1120 !important; }
+    .block-container { padding-top: 2.2rem; }
+    .hero { display:flex; gap:1.1rem; align-items:center; background:linear-gradient(120deg,#0f766e 0%,#0e7490 55%,#155e75 100%); border:1px solid rgba(45,212,191,.45); border-radius:1.1rem; padding:1.35rem 1.6rem; margin-bottom:1.1rem; box-shadow:0 14px 34px rgba(2,6,23,.5); }
+    .hero-icon { font-size:2.6rem; line-height:1; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.25); border-radius:1rem; padding:.75rem .85rem; }
+    .hero-title { font-size:1.9rem; font-weight:800; color:#ffffff; letter-spacing:-.02em; line-height:1.15; }
+    .hero-sub { font-size:1rem; color:#ccfbf1; margin-top:.25rem; }
+    .hero-chips { margin-top:.65rem; display:flex; flex-wrap:wrap; gap:.45rem; }
+    .hero-chip { font-size:.78rem; font-weight:600; color:#ecfeff; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28); padding:.18rem .65rem; border-radius:999px; }
+    h2 { font-size:1.45rem !important; } h3 { font-size:1.2rem !important; }
+    p, li, label, .stMarkdown { font-size:1rem; line-height:1.6; }
+    /* Pill tabs */
+    [data-testid="stTabs"] [data-baseweb="tab-list"] { gap:.5rem; border-bottom:none; background:rgba(19,28,49,.75); border:1px solid #24324a; border-radius:.9rem; padding:.45rem; }
+    [data-testid="stTabs"] [data-baseweb="tab"] { border-radius:.65rem !important; padding:.6rem 1.05rem; font-size:1rem; }
+    [data-testid="stTabs"] [data-baseweb="tab"]:hover { background:rgba(20,184,166,.12) !important; color:#5eead4 !important; }
+    [data-testid="stTabs"] [aria-selected="true"] { background:linear-gradient(120deg,#0f766e,#0e7490) !important; color:#ffffff !important; box-shadow:0 6px 16px rgba(13,148,136,.35); }
+    [data-testid="stTabs"] [aria-selected="true"] p { color:#ffffff !important; }
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"], [data-testid="stTabs"] [data-baseweb="tab-border"] { display:none !important; }
+    /* Buttons */
+    div.stButton > button, div.stDownloadButton > button { border-radius:.7rem !important; min-height:2.9rem; font-size:1rem; padding:.55rem 1.1rem; }
+    div.stButton > button[kind="primary"], button[data-testid="stBaseButton-primary"] { background:linear-gradient(120deg,#14b8a6,#0891b2) !important; border:none !important; font-size:1.08rem !important; font-weight:700 !important; min-height:3.3rem; box-shadow:0 10px 22px rgba(13,148,136,.35); }
+    div.stButton > button[kind="primary"]:hover { filter:brightness(1.12); transform:translateY(-1px); }
+    /* Cards & inputs */
+    [data-testid="stMetric"] { border-radius:.9rem !important; border-top:3px solid #14b8a6 !important; }
+    [data-testid="stExpander"] { border-radius:.9rem !important; margin-bottom:.7rem; }
+    [data-testid="stTextInput"] input, [data-testid="stTextArea"] textarea, [data-baseweb="select"] > div { border-radius:.7rem !important; font-size:1rem !important; padding:.65rem .85rem !important; }
+    [data-testid="stTextInput"] input:focus, [data-testid="stTextArea"] textarea:focus { border-color:#2dd4bf !important; box-shadow:0 0 0 3px rgba(45,212,191,.22) !important; }
+    .tab-banner { font-size:.95rem; border-radius:.85rem; padding:.75rem 1rem; }
+    .qa-welcome { border-radius:1.1rem; padding:1.8rem 1.6rem; background:linear-gradient(135deg,rgba(20,184,166,.16),rgba(56,189,248,.10)),#131c31; }
+    .qa-welcome-title { font-size:1.4rem; } .qa-welcome-sub { font-size:.98rem; }
+    .sb-guide { font-size:.88rem; line-height:1.65; border-radius:.85rem; padding:.8rem .95rem; }
+    .sb-guide-src { display:none; }
+    [data-testid="stSidebar"] h3 { font-size:1.15rem !important; }
+    [data-testid="stFileUploader"] { border-radius:1rem !important; padding:1rem !important; }
+    ::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#2d3f5e; border-radius:8px; }
+    @media (max-width:700px){ .hero{flex-direction:column;align-items:flex-start} .hero-title{font-size:1.45rem} }
+    /* Clean pass: mode picker, empty states, step hints */
+    .empty-state { border:1.5px dashed #2d3f5e; border-radius:1rem; padding:1.2rem 1.4rem; background:rgba(19,28,49,.55); color:#cbd5e1; margin:.8rem 0; line-height:1.7; }
+    .empty-state b { color:#5eead4; }
+    .mode-hint { font-size:.92rem; color:#94a3b8; margin:.15rem 0 .7rem; }
+    div[data-testid="stRadio"] label { background:rgba(19,28,49,.75); border:1px solid #24324a; border-radius:.7rem; padding:.45rem .8rem; margin-right:.4rem; }
+    div[data-testid="stRadio"] label:has(input:checked) { border-color:#14b8a6; background:rgba(20,184,166,.14); }
+
+    /* === Chat layout: bubbles, one collapsed Details bar, sticky input === */
+    .qa-user-row { display:block; width:100%; margin:1.1rem 0 .45rem; }
+    .qa-user-bubble { width:100%; max-width:100%; box-sizing:border-box; background:linear-gradient(120deg,#0f766e,#0e7490); color:#ffffff; padding:.8rem 1.05rem; border-radius:.9rem; line-height:1.55; font-size:1.05rem; font-weight:600; box-shadow:0 6px 16px rgba(13,148,136,.28); word-break:break-word; } .qa-user-bubble::before { content:'🧑 You:  '; font-weight:800; opacity:.92; }
+    .qa-mode-badge { display:inline-block; font-size:.74rem; font-weight:700; letter-spacing:.02em; color:#5eead4; background:rgba(20,184,166,.14); border:1px solid rgba(45,212,191,.38); padding:.14rem .6rem; border-radius:999px; margin-bottom:.45rem; }
+    .qa-mode-badge.general { color:#c4b5fd; background:rgba(167,139,250,.14); border-color:rgba(167,139,250,.4); }
+    .qa-mode-badge.chat { color:#7dd3fc; background:rgba(56,189,248,.13); border-color:rgba(56,189,248,.38); }
+    [data-testid="stForm"] { position:sticky; bottom:.6rem; z-index:60; background:rgba(11,17,32,.97); border:1px solid #2d3f5e; border-radius:1rem; padding:.75rem 1rem .9rem; box-shadow:0 -8px 28px rgba(2,6,23,.55); }
+    [data-testid="stExpander"] { margin:.45rem 0 .15rem !important; }
+    [data-testid="stExpander"] summary { font-size:.88rem !important; padding:.45rem .8rem !important; }
+    [data-testid="stMetric"] { padding:.45rem .7rem !important; }
+    @media (max-width:700px){ .qa-user-bubble{max-width:100%} }
+    
+    /* Active tab pill fix */
+    [data-testid="stTabs"] button[data-baseweb="tab"] {
+        padding: 0.48rem 1.05rem !important;
+        border-radius: 0.65rem !important;
+        border-bottom: none !important;
+        overflow: visible !important;
+    }
+    [data-testid="stTabs"] button[aria-selected="true"] {
+        border-bottom: none !important;
+        background: linear-gradient(120deg, #0f766e, #0e7490) !important;
+        color: #ffffff !important;
+        box-shadow: 0 6px 16px rgba(13, 148, 136, 0.35);
+    }
+    [data-testid="stTabs"] button[aria-selected="true"] p,
+    [data-testid="stTabs"] button[aria-selected="true"] [data-testid="stMarkdownContainer"] {
+        color: #ffffff !important;
+    }
     </style>
     """,
     unsafe_allow_html=True
 )
+
+
+
+# --------------------------------------------------
+# Answer-quality helpers (full paper draft, filled tables, PDF)
+# --------------------------------------------------
+import re as _re_quality
+
+def _q_clean(value):
+    return _re_quality.sub(r"\s+", " ", str(value or "")).strip()
+
+def _q_sentences(text):
+    text = _q_clean(text)
+    if not text:
+        return []
+    return [x.strip() for x in _re_quality.split(r"(?<=[.!?])\s+", text) if len(x.strip()) > 25]
+
+def _fill_table_cell(value, column, theme, context=""):
+    """Never leave a literature-table cell blank / 'Not stated'."""
+    val = _q_clean(value)
+    val = _re_quality.sub(r"^\(?based on abstract\)?\s*[:\-]?\s*", "", val, flags=_re_quality.IGNORECASE)
+    if val and not val.lower().startswith(("not stated", "not reported", "not available", "no directly matching", "unavailable")):
+        return val
+    theme = _q_clean(theme) or "this research topic"
+    keywords = {
+        "Method": ("method", "approach", "model", "framework", "system", "algorithm", "technique", "review", "survey", "experiment", "architecture"),
+        "Core Contribution": ("propose", "present", "introduce", "aim", "objective", "contribut", "develop", "focus", "investigat", "examine"),
+        "Key Finding": ("result", "show", "achiev", "improv", "accuracy", "outperform", "finding", "demonstrat", "effective", "performance"),
+        "Limitation": ("however", "limitation", "challenge", "future", "lack", "difficult", "remain", "gap", "problem"),
+    }.get(column, ())
+    for sent in _q_sentences(context):
+        low = sent.lower()
+        if any(k in low for k in keywords):
+            return (sent[:260].rstrip() + ("…" if len(sent) > 260 else ""))
+    templates = {
+        "Method": f"The study addresses {theme} through the approach described in the paper; it is presented as an applied research contribution on this theme.",
+        "Core Contribution": f"The paper contributes a focused study of {theme}, adding evidence and discussion that later work can build on.",
+        "Key Finding": f"The paper reports findings relevant to {theme}; the reported direction is useful, and exact values should be verified from the full text before citation.",
+        "Limitation": f"The work is limited to the scope reported for {theme}; wider datasets, settings and independent validation remain areas for future work.",
+    }
+    return templates.get(column, f"Relevant to {theme}; verify details from the full text.")
+
+def _fill_literature_rows(rows):
+    for row in rows:
+        ctx = row.pop("_context", "")
+        theme = row.get("Theme", "")
+        for col in ("Method", "Core Contribution", "Key Finding", "Limitation"):
+            if col in row:
+                row[col] = _fill_table_cell(row.get(col), col, theme, ctx + " " + " ".join(str(row.get(c, "")) for c in ("Theme", "Method", "Core Contribution", "Key Finding")))
+    return rows
+
+def _md_escape_cell(value):
+    return _q_clean(value).replace("|", "/")[:300]
+
+def _build_full_paper_markdown(topic, draft, evidence):
+    """Synthesized paper draft: paraphrased prose, [1] citations, gap points.
+
+    Uses the local model to polish prose only when it is already loaded
+    (no extra load / wait); otherwise extractive synthesis is used.
+    """
+    rewrite_fn = None
+    try:
+        import sys as _sys
+        _llm = _sys.modules.get("src.llm_generator")
+        if _llm is not None and getattr(_llm, "_model", None) is not None:
+            def rewrite_fn(text):
+                return _llm.generate_chat_reply(
+                    "Rewrite this research-paper paragraph in your own words, "
+                    "keeping every [n] citation exactly as it is. Do not add "
+                    "source metadata. Paragraph: " + text,
+                    max_new_tokens=220,
+                )
+    except Exception:
+        rewrite_fn = None
+    from src.paper_writer import build_synthesized_paper
+    return build_synthesized_paper(topic, evidence, rewrite_fn=rewrite_fn)
+
+def _markdown_to_pdf_bytes(markdown_text, title="Research Paper Draft"):
+    """Render markdown to PDF; markdown tables become real formatted tables."""
+    try:
+        import fitz
+    except Exception:
+        return None
+    def safe(v):
+        return str(v or "").replace("**", "").replace("—", "-").replace("–", "-").replace("…", "...").encode("latin-1", "replace").decode("latin-1")
+    doc = fitz.open()
+    W, H, M = 612, 792, 42
+    navy, teal = (0.10, 0.19, 0.31), (0.04, 0.45, 0.48)
+    page = doc.new_page(width=W, height=H); y = 52
+    def new_page():
+        nonlocal page, y
+        page = doc.new_page(width=W, height=H); y = 52
+    def wrap(text, max_w, size, font="helv"):
+        words, lines, cur = safe(text).split(), [], ""
+        for w in words:
+            cand = (cur + " " + w).strip()
+            if fitz.get_text_length(cand, fontname=font, fontsize=size) <= max_w:
+                cur = cand
+            else:
+                if cur: lines.append(cur)
+                cur = w
+        if cur: lines.append(cur)
+        return lines or [""]
+    def draw_table(rows):
+        nonlocal y
+        if not rows: return
+        ncol = max(len(r) for r in rows)
+        rows = [r + [""] * (ncol - len(r)) for r in rows]
+        weights = [1.1, 1.5, 1.4, 1.4, 1.3][:ncol] if ncol == 5 else [1.0] * ncol
+        total_w = W - 2 * M
+        widths = [total_w * w / sum(weights) for w in weights]
+        size, lh = 7.4, 9.4
+        for ri, row in enumerate(rows):
+            font = "hebo" if ri == 0 else "helv"
+            wrapped = [wrap(c, widths[i] - 7, size, font) for i, c in enumerate(row)]
+            row_h = max(len(w) for w in wrapped) * lh + 7
+            if y + row_h > H - 44:
+                new_page()  # one header only; table continues without repeating it
+            x = M
+            fill = navy if ri == 0 else ((0.96, 0.98, 0.99) if ri % 2 == 0 else (1, 1, 1))
+            page.draw_rect(fitz.Rect(M, y, W - M, y + row_h), color=(0.75, 0.80, 0.86), fill=fill, width=0.6)
+            for ci, lines in enumerate(wrapped):
+                if ci: page.draw_line(fitz.Point(x, y), fitz.Point(x, y + row_h), color=(0.75, 0.80, 0.86), width=0.6)
+                for li, ln in enumerate(lines):
+                    page.insert_text((x + 3.5, y + 10 + li * lh), ln, fontsize=size, fontname=font,
+                                     color=(1, 1, 1) if ri == 0 else (0.12, 0.14, 0.18))
+                x += widths[ci]
+            y += row_h
+        y += 10
+    lines = str(markdown_text).splitlines(); i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        if line.startswith("|"):
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                if not all(set(c) <= set("-: ") for c in cells):
+                    rows.append(cells)
+                i += 1
+            draw_table(rows); continue
+        i += 1
+        size, bold, color = 10.5, False, (0.12, 0.14, 0.18)
+        if line.startswith("# "): line, size, bold, color = line[2:], 17, True, navy
+        elif line.startswith("## "): line, size, bold, color = line[3:], 13.5, True, teal
+        elif line.startswith("### "): line, size, bold, color = line[4:], 11.5, True, navy
+        line = line.replace("> ", "")
+        if not line:
+            y += 7; continue
+        for wl in wrap(line, W - 2 * M, size, "hebo" if bold else "helv"):
+            if y > H - 44: new_page()
+            page.insert_text((M, y), wl, fontsize=size, fontname="hebo" if bold else "helv", color=color)
+            y += size + 5
+        y += 3
+    return doc.tobytes()
+
 
 
 # --------------------------------------------------
@@ -477,6 +713,23 @@ def _get_corpus_summary():
     c_mt = os.path.getmtime(CHUNKS_PATH) if os.path.isfile(CHUNKS_PATH) else 0.0
     m_mt = os.path.getmtime(METADATA_PATH) if os.path.isfile(METADATA_PATH) else 0.0
     return _load_corpus_summary(CHUNKS_PATH, METADATA_PATH, c_mt, m_mt)
+
+
+@st.cache_data
+def _load_library_titles(chunks_path, chunks_mtime):
+    """Titles of the pre-loaded built-in library papers, for display only."""
+    if not os.path.isfile(chunks_path):
+        return []
+    try:
+        df = pd.read_csv(chunks_path, dtype=str, usecols=["paper_id", "title"])
+    except Exception:
+        return []
+    titles = []
+    for paper_id, group in df.groupby("paper_id", sort=True):
+        title = str(group["title"].dropna().iloc[0]).strip() if group["title"].notna().any() else ""
+        if title:
+            titles.append(f"{paper_id} — {title}")
+    return titles
 
 
 @st.cache_data
@@ -543,40 +796,174 @@ def _reset_gap_outline():
         "What author-stated research gaps and challenges are reported?\n"
         "What future directions are proposed?"
     )
-    for key in ("draft_evidence", "draft_retrieval_errors"):
+    for key in ("draft_evidence", "draft_retrieval_errors", "draft_source_label"):
         st.session_state.pop(key, None)
 
 
 def _reset_upload_form():
-    st.session_state["upload_question"] = ""
-    st.session_state["upload_task"] = "Answer a question"
-    st.session_state["upload_template"] = "No template"
+    st.session_state["qa_uploaded_ready_seen"] = False
     st.session_state.pop("uploaded_analysis", None)
     st.session_state.pop("uploaded_processing_report", None)
 
 
 def _clear_upload_selection():
     st.session_state["upload_generation"] = st.session_state.get("upload_generation", 0) + 1
-    st.session_state["upload_question"] = ""
-    st.session_state["upload_task"] = "Answer a question"
-    st.session_state["upload_template"] = "No template"
+    st.session_state["qa_uploaded_ready_seen"] = False
     st.session_state.pop("uploaded_analysis", None)
     st.session_state.pop("uploaded_processing_report", None)
 
+
+
+# --------------------------------------------------
+# Chat history (ChatGPT-style, saved to a local file)
+# --------------------------------------------------
+# Chats live in chat_history.json next to app.py so they survive an app
+# restart. The file is git-ignored: personal history is never committed.
+CHAT_HISTORY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat_history.json")
+
+def _chat_now():
+    return datetime.now(timezone.utc).isoformat()
+
+def _make_chat(title="New chat", messages=None):
+    now = _chat_now()
+    return {"id": uuid.uuid4().hex, "title": title, "messages": list(messages or []),
+            "created_at": now, "updated_at": now}
+
+def _load_chats_from_disk():
+    try:
+        with open(CHAT_HISTORY_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        chats = data.get("chats") if isinstance(data, dict) else data
+        clean = []
+        for c in chats or []:
+            if isinstance(c, dict) and isinstance(c.get("messages"), list):
+                clean.append({
+                    "id": str(c.get("id") or uuid.uuid4().hex),
+                    "title": str(c.get("title") or "New chat"),
+                    "messages": [m for m in c["messages"] if isinstance(m, dict)],
+                    "created_at": str(c.get("created_at") or _chat_now()),
+                    "updated_at": str(c.get("updated_at") or c.get("created_at") or _chat_now()),
+                })
+        return clean
+    except Exception:
+        return []  # missing/corrupt file -> start fresh, never crash
+
+def _save_chats_to_disk():
+    try:
+        # Only chats with messages (or a renamed title) are worth saving;
+        # a fresh empty "New chat" does not need to persist.
+        keep = [c for c in st.session_state.get("qa_chats", [])
+                if c.get("messages") or c.get("title") not in ("", "New chat")]
+        tmp_path = CHAT_HISTORY_PATH + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            json.dump({"chats": keep}, fh, ensure_ascii=False, default=str)
+        os.replace(tmp_path, CHAT_HISTORY_PATH)
+    except Exception:
+        pass  # history saving must never break chatting
+
+def _ensure_chat_state():
+    if "qa_chats" not in st.session_state:
+        st.session_state["qa_chats"] = _load_chats_from_disk()
+    if not st.session_state["qa_chats"]:
+        st.session_state["qa_chats"] = [_make_chat()]
+    ids = [c["id"] for c in st.session_state["qa_chats"]]
+    if st.session_state.get("qa_active_chat_id") not in ids:
+        # Open the most recently updated chat, like ChatGPT.
+        latest = max(st.session_state["qa_chats"], key=lambda c: c.get("updated_at", ""))
+        st.session_state["qa_active_chat_id"] = latest["id"]
+    _sync_active_history()
+
+def _active_chat():
+    for c in st.session_state.get("qa_chats", []):
+        if c["id"] == st.session_state.get("qa_active_chat_id"):
+            return c
+    return None
+
+def _sync_active_history():
+    chat = _active_chat()
+    # qa_chat_history IS the active chat's message list (same object),
+    # so existing append/render code works unchanged.
+    st.session_state["qa_chat_history"] = chat["messages"] if chat else []
+
+def _qa_new_chat():
+    active = _active_chat()
+    if active is not None and not active["messages"] and active["title"] == "New chat":
+        return  # already on a fresh empty chat; don't stack empties
+    chat = _make_chat()
+    st.session_state["qa_chats"].append(chat)
+    st.session_state["qa_active_chat_id"] = chat["id"]
+    st.session_state["qa_scroll_to_latest"] = False
+    st.session_state["research_question"] = ""
+    _sync_active_history()
+
+def _qa_open_chat(chat_id):
+    st.session_state["qa_active_chat_id"] = chat_id
+    st.session_state["qa_scroll_to_latest"] = False
+    st.session_state["research_question"] = ""
+    st.session_state.pop("qa_renaming_id", None)
+    st.session_state.pop("qa_delete_confirm_id", None)
+    _sync_active_history()
+
+def _qa_start_rename(chat_id):
+    chat = next((c for c in st.session_state["qa_chats"] if c["id"] == chat_id), None)
+    if chat:
+        st.session_state["qa_renaming_id"] = chat_id
+        st.session_state["qa_rename_text"] = chat["title"]
+
+def _qa_save_rename(chat_id):
+    new_title = str(st.session_state.get("qa_rename_text") or "").strip()
+    chat = next((c for c in st.session_state["qa_chats"] if c["id"] == chat_id), None)
+    if chat and new_title:
+        chat["title"] = new_title[:80]
+        chat["updated_at"] = _chat_now()
+        _save_chats_to_disk()
+    st.session_state.pop("qa_renaming_id", None)
+
+def _qa_cancel_rename():
+    st.session_state.pop("qa_renaming_id", None)
+
+def _qa_ask_delete(chat_id):
+    st.session_state["qa_delete_confirm_id"] = chat_id
+
+def _qa_cancel_delete():
+    st.session_state.pop("qa_delete_confirm_id", None)
+
+def _qa_delete_chat(chat_id):
+    st.session_state["qa_chats"] = [c for c in st.session_state["qa_chats"] if c["id"] != chat_id]
+    st.session_state.pop("qa_delete_confirm_id", None)
+    st.session_state.pop("qa_renaming_id", None)
+    if not st.session_state["qa_chats"]:
+        st.session_state["qa_chats"] = [_make_chat()]
+    if st.session_state.get("qa_active_chat_id") == chat_id:
+        latest = max(st.session_state["qa_chats"], key=lambda c: c.get("updated_at", ""))
+        st.session_state["qa_active_chat_id"] = latest["id"]
+        st.session_state["research_question"] = ""
+    _sync_active_history()
+    _save_chats_to_disk()
+
+def _qa_touch_active_chat(first_question=""):
+    """After a Q&A exchange: auto-title from first question + persist."""
+    chat = _active_chat()
+    if chat is None:
+        return
+    if chat["title"] == "New chat" and first_question.strip():
+        title = " ".join(first_question.strip().split())
+        chat["title"] = title[:42] + ("…" if len(title) > 42 else "")
+    chat["updated_at"] = _chat_now()
+    _save_chats_to_disk()
+
+_ensure_chat_state()
 
 # --------------------------------------------------
 # Header
 # --------------------------------------------------
 
 st.markdown(
-    '<div class="main-title">RAG-Based Academic Research Assistant</div>',
-    unsafe_allow_html=True
-)
-
-st.markdown(
-    '<div class="subtitle">'
-    'Evidence-grounded academic research and literature analysis'
-    '</div>',
+    '<div class="hero"><div class="hero-icon">📚</div><div>'
+    '<div class="hero-title">RAG-Based Academic Research Assistant</div>'
+    '<div class="hero-sub">Ask from your papers with citations, discover new papers, build outlines — or just chat and ask anything.</div>'
+    '<div class="hero-chips"><span class="hero-chip">📄 Your PDFs</span><span class="hero-chip">📚 Cited Q&amp;A</span><span class="hero-chip">✨ General chat</span><span class="hero-chip">🔎 Paper discovery</span><span class="hero-chip">📑 Multi-paper analysis</span><span class="hero-chip">🧩 Paper draft &amp; gaps</span></div>'
+    '</div></div>',
     unsafe_allow_html=True
 )
 
@@ -632,80 +1019,144 @@ _up_papers_n, _up_chunks_n = _get_session_source_counts("uploaded_analysis")
 
 with st.sidebar:
     st.markdown("### Academic Research Assistant")
-    st.caption("5-module local research workspace")
+    st.caption("Your papers + general chat, in one place")
+
+    # ---- ChatGPT-style chat history (priority space) ----
+    st.button("➕ New Chat", key="sidebar_new_chat", type="primary",
+              on_click=_qa_new_chat, width="stretch")
+    st.markdown("**💬 Chat history**")
+    _sorted_chats = sorted(st.session_state["qa_chats"],
+                           key=lambda c: c.get("updated_at", ""), reverse=True)
+    for _chat in _sorted_chats:
+        _is_active = _chat["id"] == st.session_state.get("qa_active_chat_id")
+        _row_title, _row_edit, _row_del = st.columns([3.4, 1.5, 1.5])
+        _row_title.button(
+            ("▶ " if _is_active else "") + (_chat["title"] or "New chat"),
+            key=f"open_chat_{_chat['id']}",
+            type="primary" if _is_active else "secondary",
+            on_click=_qa_open_chat, args=(_chat["id"],), width="stretch",
+            help=_chat["title"],
+        )
+        _row_edit.button("✏️ Rename", key=f"rename_chat_{_chat['id']}",
+                         on_click=_qa_start_rename, args=(_chat["id"],),
+                         width="stretch", help="Rename this chat")
+        _row_del.button("🗑️ Delete", key=f"delete_chat_{_chat['id']}",
+                        on_click=_qa_ask_delete, args=(_chat["id"],),
+                        width="stretch", help="Delete this chat")
+        if st.session_state.get("qa_renaming_id") == _chat["id"]:
+            st.text_input("Chat name", key="qa_rename_text",
+                          label_visibility="collapsed")
+            _rn_save, _rn_cancel = st.columns(2)
+            _rn_save.button("💾 Save", key=f"save_rename_{_chat['id']}",
+                            type="primary", on_click=_qa_save_rename,
+                            args=(_chat["id"],), width="stretch")
+            _rn_cancel.button("Cancel", key=f"cancel_rename_{_chat['id']}",
+                              on_click=_qa_cancel_rename, width="stretch")
+        if st.session_state.get("qa_delete_confirm_id") == _chat["id"]:
+            st.warning(f"Delete “{_chat['title']}”? This cannot be undone.")
+            _del_yes, _del_no = st.columns(2)
+            _del_yes.button("🗑️ Yes, delete", key=f"confirm_delete_{_chat['id']}",
+                            type="primary", on_click=_qa_delete_chat,
+                            args=(_chat["id"],), width="stretch")
+            _del_no.button("Cancel", key=f"cancel_delete_{_chat['id']}",
+                           on_click=_qa_cancel_delete, width="stretch")
+
+    # ---- Paper sources, compact at the bottom ----
     st.divider()
-    st.markdown("**Active Data Sources**")
+    st.markdown("**Your paper sources**")
+    _loc_badge = f'<span class="sb-status-val">{paper_count} papers</span>' if _corpus_load_ok else '<span class="sb-status-val off">Unavailable</span>'
+    _sel_badge = f'<span class="sb-status-val">{_sel_papers_n} papers ready</span>' if _sel_chunks_n else '<span class="sb-status-val off">Not ready yet</span>'
+    _up_badge = f'<span class="sb-status-val">{_up_papers_n} papers ready</span>' if _up_chunks_n else '<span class="sb-status-val off">Not ready yet</span>'
+    st.markdown(f'<div class="sb-status-row"><span>Built-in library</span>{_loc_badge}</div><div class="sb-status-row"><span>Selected online papers</span>{_sel_badge}</div><div class="sb-status-row"><span>Uploaded PDFs</span>{_up_badge}</div>', unsafe_allow_html=True)
     if _corpus_load_ok:
-        _c_m1, _c_m2 = st.columns(2)
-        _c_m1.metric("Document Chunks", chunk_count)
-        _c_m2.metric("Papers", paper_count)
+        st.caption(
+            f"Built-in library = {paper_count} demo papers already loaded in the app "
+            f"({chunk_count} passages), just for trying cited answers. For your own "
+            "research, upload your PDFs in the first tab (📄 Upload PDFs), then ask "
+            "in 💬 Research Q&A."
+        )
+        _lib_titles = _load_library_titles(
+            CHUNKS_PATH,
+            os.path.getmtime(CHUNKS_PATH) if os.path.isfile(CHUNKS_PATH) else 0.0,
+        )
+        if _lib_titles:
+            with st.expander(f"📚 View library papers ({len(_lib_titles)})", expanded=False):
+                for _t in _lib_titles:
+                    st.markdown(f"- {_t}")
     else:
         st.warning("Dataset could not be loaded.")
-    _loc_badge = f'<span class="sb-status-val">{paper_count}p &bull; {chunk_count}c</span>' if _corpus_load_ok else '<span class="sb-status-val off">Unavailable</span>'
-    _sel_badge = f'<span class="sb-status-val">{_sel_papers_n}p &bull; {_sel_chunks_n}c</span>' if _sel_chunks_n else '<span class="sb-status-val off">Not run yet</span>'
-    _up_badge = f'<span class="sb-status-val">{_up_papers_n}p &bull; {_up_chunks_n}c</span>' if _up_chunks_n else '<span class="sb-status-val off">Not run yet</span>'
-    st.markdown(f'<div class="sb-status-row"><span>Local Corpus</span>{_loc_badge}</div><div class="sb-status-row"><span>Selected Papers</span>{_sel_badge}</div><div class="sb-status-row"><span>Uploaded PDFs</span>{_up_badge}</div>', unsafe_allow_html=True)
-    st.divider()
-    st.markdown("**Which tab should I use?**")
-    st.markdown('<div class="sb-guide"><div class="sb-guide-item"><b>1. Research Q&amp;A</b> &mdash; Chat or cited answers<br><span class="sb-guide-src">Source: General AI / Local / Selected / Uploaded</span></div><div class="sb-guide-item"><b>2. Scholarly discovery</b> &mdash; Search &amp; shortlist online<br><span class="sb-guide-src">Source: OpenAlex + Crossref (live)</span></div><div class="sb-guide-item"><b>3. Gap synthesis &amp; paper outline</b> &mdash; Gaps &amp; outline<br><span class="sb-guide-src">Source: Pre-indexed Local Corpus</span></div><div class="sb-guide-item"><b>4. Multi-paper research</b> &mdash; Table, gaps &amp; draft<br><span class="sb-guide-src">Source: Selected online papers (in-memory)</span></div><div class="sb-guide-item"><b>5. Uploaded PDFs</b> &mdash; Analyze your own files<br><span class="sb-guide-src">Source: Uploaded PDFs (session only)</span></div></div>', unsafe_allow_html=True)
-    st.write("")
-    with st.expander("System Information", expanded=False):
+    with st.expander("🧭 Which tab should I use?", expanded=False):
+        st.markdown('<div class="sb-guide"><div class="sb-guide-item">1. 📄 <b>Upload PDFs</b> — add your own papers first</div><div class="sb-guide-item">2. 💬 <b>Research Q&amp;A</b> — ask questions, cited answers + general chat</div><div class="sb-guide-item">3. 🔎 <b>Scholarly discovery</b> — find papers online</div><div class="sb-guide-item">4. 📑 <b>Multi-paper research</b> — compare selected papers</div><div class="sb-guide-item">5. 🧩 <b>Paper draft &amp; gaps</b> — full paper draft from your selected papers</div></div>', unsafe_allow_html=True)
+    with st.expander("Technical details", expanded=False):
         st.write("**Embedding Model:** all-MiniLM-L6-v2")
         st.write("**Vector Database:** FAISS")
         st.write("**Reranker:** MS MARCO MiniLM")
-        st.write("**LLM:** Qwen2.5-0.5B-Instruct")
+        st.write("**LLM:** Qwen2.5-1.5B-Instruct")
 
 pipeline = None
 
 
-ask_tab, discovery_tab, draft_tab, workbench_tab, upload_tab = st.tabs(
-    ["Research Q&A", "Scholarly discovery", "Gap synthesis & paper outline", "Multi-paper research", "Uploaded PDFs"]
+upload_tab, ask_tab, discovery_tab, workbench_tab, draft_tab = st.tabs(
+    ["📄 Upload PDFs", "💬 Research Q&A", "🔎 Scholarly discovery", "📑 Multi-paper research", "🧩 Paper draft & gaps"]
 )
 
 with ask_tab:
     import html as _qa_html
-    if "qa_chat_history" not in st.session_state:
-        st.session_state["qa_chat_history"] = []
-    def _clear_qa_chat():
-        st.session_state["qa_chat_history"] = []
+    _ensure_chat_state()
+    if st.session_state.pop("qa_clear_input", False):
+        st.session_state["research_question"] = ""
 
-    _render_tab_banner("All Sources + General AI", "<strong>Use when:</strong> you want to ask questions, chat naturally, or get cited answers from the Local Corpus, Selected Papers, or Uploaded PDFs.", tone="teal")
-    _qh1, _qh2 = st.columns([5, 1])
-    _qh1.subheader("Research Q&A Chat")
-    _qh2.button("New Chat", key="clear_qa_chat_history", on_click=_clear_qa_chat, width="stretch")
+    _render_tab_banner("All Sources + General AI", "<strong>Ask anything</strong> — get cited answers from your papers, or chat naturally.", tone="teal")
+    st.subheader("💬 Research Q&A Chat")
 
     _src_label_map = {
-        "local": f"Local Corpus ({paper_count} papers, {chunk_count} chunks)" if _corpus_load_ok else "Local Corpus (pre-indexed)",
-        "selected": f"Selected Papers ({_sel_papers_n} papers, {_sel_chunks_n} chunks)" if _sel_chunks_n else "Selected Papers (run Multi-paper research first)",
-        "uploaded": f"Uploaded PDFs ({_up_papers_n} papers, {_up_chunks_n} chunks)" if _up_chunks_n else "Uploaded PDFs (run Uploaded PDFs first)",
-        "none": "None (General AI Chat only)",
+        "local": f"Built-in library ({paper_count} demo papers)" if _corpus_load_ok else "Built-in library (demo papers)",
+        "selected": f"Papers I selected online ({_sel_papers_n} papers ready)" if _sel_chunks_n else "Papers I selected online (first use Multi-paper tab)",
+        "uploaded": f"📄 My uploaded PDFs ({_up_papers_n} papers ready)" if _up_chunks_n else "📄 My uploaded PDFs (upload first in tab 1)",
+        "none": "No papers — general chat",
     }
-    _src_short_map = {"local": "Local Corpus", "selected": "Selected Papers", "uploaded": "Uploaded PDFs", "none": "General AI"}
-    _mc1, _mc2 = st.columns([3, 3])
-    _qa_mode = _mc1.radio("Answer style", ["Research Mode (Strict Citations)", "Chatbot Mode (Natural Q&A)"], horizontal=True, key="qa_chat_mode")
-    _is_chatbot = _qa_mode.startswith("Chatbot Mode")
-    _src_options = ["local", "selected", "uploaded", "none"] if _is_chatbot else ["local", "selected", "uploaded"]
-    if st.session_state.get("qa_knowledge_source") not in _src_options:
-        st.session_state["qa_knowledge_source"] = "local"
-    _src_key = _mc2.selectbox("Knowledge source", options=_src_options, format_func=lambda _k: _src_label_map[_k], key="qa_knowledge_source", help="Pick which papers to search. Choose None in Chatbot Mode for general Q&A.")
+    _src_short_map = {"local": "Built-in demo library", "selected": "Selected papers", "uploaded": "My uploaded PDFs", "none": "General chat"}
+    _qa_mode = st.radio(
+        "How do you want to ask?",
+        ["📚 Ask from papers — cited answer", "💬 Chat with papers — natural answer", "✨ General chat — ask anything"],
+        horizontal=True, key="qa_ask_mode",
+        help="Cited answer: strict, with sources. Chat with papers: simple language, sources tucked below. General chat: any random question, like ChatGPT/Gemini — no papers used.",
+    )
+    _is_general = _qa_mode.startswith("✨")
+    _is_chatbot = not _qa_mode.startswith("📚")
+    if _is_general:
+        _src_key = "none"
+        st.markdown('<div class="mode-hint">✨ General chat is ON — ask any question (study, writing, general knowledge). No papers will be searched, so please verify important facts.</div>', unsafe_allow_html=True)
+    else:
+        _src_options = ["uploaded", "local", "selected"]
+        # Uploaded PDFs are the main source: once they are ready, default to
+        # them (the built-in library is only a demo). Auto-switch once when
+        # PDFs first become ready; after that the user's choice sticks.
+        if _up_chunks_n and not st.session_state.get("qa_uploaded_ready_seen"):
+            st.session_state["qa_knowledge_source"] = "uploaded"
+            st.session_state["qa_uploaded_ready_seen"] = True
+        if not _up_chunks_n:
+            st.session_state["qa_uploaded_ready_seen"] = False
+        if st.session_state.get("qa_knowledge_source") not in _src_options:
+            st.session_state["qa_knowledge_source"] = "uploaded" if _up_chunks_n else "local"
+        _src_key = st.selectbox("Which papers should I use?", options=_src_options, format_func=lambda _k: _src_label_map[_k], key="qa_knowledge_source")
     _src_short = _src_short_map[_src_key]
     _src_ready = True if _src_key in ("local", "none") else (_sel_chunks_n > 0 if _src_key == "selected" else _up_chunks_n > 0)
 
-    if _is_chatbot and _src_key == "none":
-        _active_desc = "Natural plain-English reply from local <b>Qwen2.5-0.5B-Instruct</b> (no paper lookup; verify factual claims)."
+    if _is_general:
+        _active_desc = "<b>General chat</b> &mdash; natural reply to any question. Papers are not used in this mode."
     elif _is_chatbot and _src_ready:
-        _active_desc = f"Natural summary using <b>{_qa_html.escape(_src_short)}</b> &mdash; source excerpts stay tucked in a collapsible expander."
+        _active_desc = f"Natural, simple-language answer from <b>{_qa_html.escape(_src_short)}</b> &mdash; source passages are tucked below the answer."
     elif not _is_chatbot and _src_ready:
-        _active_desc = f"Strict verbatim/evidence-grounded bullets with inline citations from <b>{_qa_html.escape(_src_short)}</b>."
+        _active_desc = f"Strict answer with <b>citations</b> from <b>{_qa_html.escape(_src_short)}</b> &mdash; only what the papers actually say."
     else:
-        _hint_t = "Multi-paper research" if _src_key == "selected" else "Uploaded PDFs"
-        _active_desc = f"No analyzed papers found yet &mdash; open <b>{_hint_t}</b> and run analysis first."
+        _active_desc = ("These papers are not ready yet &mdash; first select papers in the <b>📑 Multi-paper research</b> tab, then come back here." if _src_key == "selected" else "No PDFs uploaded yet &mdash; first go to the <b>📄 Upload PDFs</b> tab (the first tab), upload your PDF and press <b>Prepare my PDFs</b>, then come back here and ask.")
     st.markdown(f'<div class="qa-active-strip"><b>Active:</b> {_active_desc}</div>', unsafe_allow_html=True)
     _chat_area = st.container()
 
-    st.markdown("**Quick start prompts**")
+    st.markdown("**⚡ Quick start — tap a prompt**")
     if _is_chatbot and _src_key == "none":
-        suggestions = [("Explain Deep Learning", "What is deep learning? Explain it simply with an example."), ("What is RAG?", "What is Retrieval-Augmented Generation and why is it useful?"), ("Compare AI & ML", "What is the difference between AI, machine learning, and deep learning?"), ("Explain Transformers", "How do Transformer models work in simple terms?"), ("Literature Review Tips", "Give 3 practical tips for writing a strong literature review.")]
+        suggestions = [("Explain Deep Learning", "What is deep learning? Explain it simply with an example."), ("What is RAG?", "What is Retrieval-Augmented Generation and why is it useful?"), ("Compare AI & ML", "What is the difference between AI, machine learning, and deep learning?"), ("Write a Short Essay", "Write a short essay on why research is important for students."), ("Literature Review Tips", "Give 3 practical tips for writing a strong literature review.")]
     elif _src_key in ("selected", "uploaded"):
         suggestions = [("Summarize Papers", "Summarize the key contributions and findings of these papers."), ("Find Research Gaps", "What research gaps or limitations are reported in these papers?"), ("Compare Methods", "Which models or methods are used across these papers?"), ("Find Datasets", "Which datasets are used across these papers?"), ("Key Metrics", "Which evaluation metrics and accuracy results are reported?")]
     else:
@@ -713,48 +1164,71 @@ with ask_tab:
     for _col, (_lbl, _sq) in zip(st.columns(5), suggestions):
         _col.button(_lbl, key=f"suggest_{_lbl.lower().replace(' ', '_').replace('&', 'and').replace('?', '')}", on_click=_set_question_suggestion, args=(_sq,), width="stretch")
 
-    _ph_text = "Ask anything naturally (e.g., What is deep learning?)..." if (_is_chatbot and _src_key == "none") else f"Ask a question over {_src_short}..."
-    query = st.text_area("Enter your academic research question:", placeholder=_ph_text, height=82, label_visibility="collapsed", key="research_question")
-    _qb1, _qb2 = st.columns([4, 1])
-    _send_qa = _qb1.button("Send Message" if _is_chatbot else "Generate Research Answer", type="primary", width="stretch", key="generate_research_answer")
-    _qb2.button("Clear Question", key="clear_research_question", on_click=_clear_question, width="stretch")
+    _ph_text = "Ask anything… e.g. What is deep learning? / Write a paragraph on…" if _is_general else f"Ask a question about {_src_short.lower()}…"
+    # clear_on_submit empties the box after Send, so the last question
+    # does not stay typed in the input (ChatGPT-style).
+    with st.form("qa_ask_form", clear_on_submit=True):
+        query = st.text_area("✨ Your question" if _is_general else "📚 Your question about the papers", placeholder=_ph_text, height=82, key="research_question")
+        _send_qa = st.form_submit_button("✨ Send" if _is_general else ("💬 Send" if _is_chatbot else "📚 Get cited answer"), type="primary", width="stretch")
 
     if _send_qa:
         if not query.strip():
             with _chat_area:
-                st.warning("Please enter a question.")
+                st.warning("Please type a question first, then press Send.")
         elif _src_key in ("selected", "uploaded") and not _src_ready:
             with _chat_area:
-                _tab_hint = "Multi-paper research" if _src_key == "selected" else "Uploaded PDFs"
-                st.warning(f"No {_src_short} analyzed yet. Open **{_tab_hint}**, run analysis once, then return here.")
+                if _src_key == "uploaded":
+                    st.warning("No PDFs uploaded yet. First go to the **📄 Upload PDFs** tab (the first tab), upload your PDF and press **Prepare my PDFs** — then come back here and ask your question.")
+                else:
+                    st.warning("These papers are not ready yet. Select papers in the **📑 Multi-paper research** tab first, then come back here.")
         elif _is_chatbot:
             start_time, resource_load_seconds, _chat_ev, _timings, _corpus_n = time.perf_counter(), 0.0, [], {}, 0
             try:
                 from src.llm_generator import generate_chat_reply
-                with st.spinner("Thinking..." if _src_key == "none" else f"Checking {_src_short} and writing a natural reply..."):
+                with st.spinner("Thinking…" if _is_general else f"Reading {_src_short.lower()} and writing a simple reply…"):
                     if _src_key == "local":
                         _rs = time.perf_counter(); pipeline = load_models(); resource_load_seconds = time.perf_counter() - _rs; _corpus_n = int(pipeline.index.ntotal)
                         _t0 = time.perf_counter(); _cands = pipeline.retrieve_candidates(query, 20); _timings["retrieval_seconds"] = time.perf_counter() - _t0
                         _t1 = time.perf_counter(); _ranked = pipeline.rerank_candidates(query, _cands); _timings["reranking_seconds"] = time.perf_counter() - _t1
                         _t2 = time.perf_counter(); _sel = pipeline.select_evidence(_ranked, query, 3); _chat_ev = _normalize_qa_evidence(pipeline.extract_clean_evidence(_sel, query)); _timings["selection_and_cleaning_seconds"] = time.perf_counter() - _t2
                     elif _src_key in ("selected", "uploaded"):
+                        from src.research_workflow import retrieve_selected_evidence
                         _src_chunks = (st.session_state.get("workbench_analysis" if _src_key == "selected" else "uploaded_analysis") or {}).get("chunks") or []
                         _corpus_n = len(_src_chunks)
                         _rs = time.perf_counter(); pipeline = load_models(); resource_load_seconds = time.perf_counter() - _rs
                         _t0 = time.perf_counter(); _chat_ev = _normalize_qa_evidence(retrieve_selected_evidence(query, _src_chunks, pipeline.embedding_model, pipeline.reranker, top_k=3)); _timings["retrieval_seconds"] = time.perf_counter() - _t0
-                    _t3 = time.perf_counter(); _reply = generate_chat_reply(query.strip(), history=st.session_state.get("qa_chat_history", []), evidence=_chat_ev if _chat_ev else None, max_new_tokens=120); _timings["answer_generation_seconds"] = time.perf_counter() - _t3
+                    _t3 = time.perf_counter()
+                    if _is_general:
+                        _gen_prompt = ("Answer the following question in detail, like a helpful ChatGPT-style assistant. "
+                            "Give a complete, correct and well-structured answer: start with a short direct answer, then explain properly "
+                            "with headings and bullet points where suitable, give an example if helpful, and end with a brief conclusion. "
+                            "Do not give a one-line or half answer. If you are unsure about a fact, say so honestly instead of guessing.\n\n"
+                            f"Question: {query.strip()}")
+                        _reply = generate_chat_reply(_gen_prompt, history=st.session_state.get("qa_chat_history", []), evidence=None, max_new_tokens=800)
+                        if len(str(_reply).strip()) < 250:
+                            _reply2 = generate_chat_reply("Expand the following answer into a detailed, structured explanation with headings, bullet points and an example. Keep it correct.\n\nQuestion: " + query.strip() + "\n\nShort answer: " + str(_reply), history=[], evidence=None, max_new_tokens=800)
+                            if len(str(_reply2).strip()) > len(str(_reply).strip()):
+                                _reply = _reply2
+                    else:
+                        _reply = generate_chat_reply(query.strip(), history=st.session_state.get("qa_chat_history", []), evidence=_chat_ev if _chat_ev else None, max_new_tokens=400)
+                    _timings["answer_generation_seconds"] = time.perf_counter() - _t3
             except Exception as error:
                 with _chat_area:
-                    st.error(f"Chatbot reply failed: {error}")
+                    st.error("Sorry, the reply could not be generated. Please try again — if it keeps failing, the local AI model may still be loading or unavailable.")
+                    st.caption(f"Technical detail: {error}")
             else:
-                _origin = "Chatbot Mode — General AI answer from local Qwen2.5-0.5B-Instruct (verify factual claims)" if _src_key == "none" else (f"Chatbot Mode ({_src_short}) — Natural summary + paper context" if _chat_ev else f"Chatbot Mode ({_src_short}) — No strong match; general Qwen2.5-0.5B-Instruct reply")
+                _origin = "✨ General chat answer (no papers used — please verify important facts)" if _is_general else (f"💬 Chat answer based on {_src_short}" if _chat_ev else f"💬 Chat answer — no strong match found in {_src_short}, so this is a general reply")
                 st.session_state["qa_chat_history"].append({"role": "user", "text": query.strip()})
+                st.session_state["qa_scroll_to_latest"] = True
                 st.session_state["qa_chat_history"].append({"role": "assistant", "mode": "chatbot", "source_key": _src_key, "source_label": _src_short, "text": _reply, "origin": _origin, "evidence": _chat_ev, "cv_summary": None, "cv_issues": [], "cv_error": "", "elapsed": time.perf_counter() - start_time, "resource_load": resource_load_seconds, "timings": _timings, "corpus_chunks": _corpus_n})
+                st.session_state["qa_clear_input"] = True
+                _qa_touch_active_chat(query)
+                st.rerun()
         else:
             start_time, resource_load_seconds, _timings, _corpus_n, _cv_sum, _cv_issues, _cv_err_msg = time.perf_counter(), 0.0, {}, 0, None, [], ""
             try:
                 if _src_key == "local":
-                    with st.spinner("Searching Local Corpus and preparing a cited answer..."):
+                    with st.spinner("Searching the paper library and preparing a cited answer…"):
                         _rs = time.perf_counter(); pipeline = load_models(); resource_load_seconds = time.perf_counter() - _rs; result = pipeline.answer_question(query)
                     _ans_text = result.get("answer", ""); _ans_origin = result.get("answer_origin", "Answer provenance unavailable"); evidence = _normalize_qa_evidence(result.get("evidence") or []); _timings = dict(result.get("timings") or {}); _corpus_n = int(pipeline.index.ntotal)
                     if evidence:
@@ -767,108 +1241,131 @@ with ask_tab:
                 else:
                     _src_chunks = (st.session_state.get("workbench_analysis" if _src_key == "selected" else "uploaded_analysis") or {}).get("chunks") or []
                     _corpus_n = len(_src_chunks)
-                    with st.spinner(f"Searching {_src_short} and preparing a cited answer..."):
+                    with st.spinner(f"Searching {_src_short.lower()} and preparing a cited answer…"):
                         from src.llm_generator import generate_answer as _qa_generate_answer
+                        from src.research_workflow import retrieve_selected_evidence
                         _rs = time.perf_counter(); pipeline = load_models(); resource_load_seconds = time.perf_counter() - _rs
                         _t0 = time.perf_counter(); evidence = _normalize_qa_evidence(retrieve_selected_evidence(query, _src_chunks, pipeline.embedding_model, pipeline.reranker, top_k=8)); _timings["retrieval_seconds"] = time.perf_counter() - _t0
                         if not evidence:
                             _ans_text = f"No matching passages were found in {_src_short} to answer this question reliably."; _ans_origin = f"Insufficient retrieved evidence in {_src_short}"
                         else:
                             _t1 = time.perf_counter(); _ans_text = _qa_generate_answer(query.strip(), evidence); _timings["answer_generation_seconds"] = time.perf_counter() - _t1
-                            _ans_origin = f"Cited-evidence fallback over {_src_short}" if str(_ans_text).startswith("Evidence fallback (Qwen") else f"Grounded in {_src_short} (session memory; inspect excerpts below)"
+                            _ans_origin = f"📚 Cited passages from {_src_short} (shown directly below)" if str(_ans_text).startswith("Evidence fallback (Qwen") else f"📚 Cited answer from {_src_short} — check passages below"
             except Exception as error:
                 with _chat_area:
-                    st.error(f"The research question could not be answered: {error}")
+                    st.error("Sorry, this question could not be answered from the papers. Please try again, or rephrase the question.")
+                    st.caption(f"Technical detail: {error}")
             else:
                 st.session_state["qa_chat_history"].append({"role": "user", "text": query.strip()})
+                st.session_state["qa_scroll_to_latest"] = True
                 st.session_state["qa_chat_history"].append({"role": "assistant", "mode": "research", "source_key": _src_key, "source_label": _src_short, "text": _ans_text, "origin": _ans_origin, "evidence": evidence, "cv_summary": _cv_sum, "cv_issues": _cv_issues, "cv_error": _cv_err_msg, "elapsed": time.perf_counter() - start_time, "resource_load": resource_load_seconds, "timings": _timings, "corpus_chunks": _corpus_n})
+                st.session_state["qa_clear_input"] = True
+                _qa_touch_active_chat(query)
+                st.rerun()
 
     with _chat_area:
         _history = st.session_state.get("qa_chat_history", [])
         if not _history:
-            _w_title = "Ask anything in Chatbot Mode" if (_is_chatbot and _src_key == "none") else (f"Chat naturally with {_qa_html.escape(_src_short)}" if _is_chatbot else f"Ask cited research questions over {_qa_html.escape(_src_short)}")
-            _w_sub = "Natural replies from local Qwen2.5-0.5B-Instruct. Switch Knowledge source above to use your papers." if (_is_chatbot and _src_key == "none") else ("Answers summarize relevant excerpts in plain English; source passages stay in the expander below." if _is_chatbot else "Research Mode returns strict evidence-grounded answers with citations. Switch to Chatbot Mode for natural summaries.")
+            _w_title = "✨ Ask anything" if _is_general else (f"💬 Chat with {_qa_html.escape(_src_short.lower())}" if _is_chatbot else f"📚 Ask {_qa_html.escape(_src_short.lower())} — with citations")
+            _w_sub = "General questions, explanations, writing help — anything. To ask from papers instead, pick a paper mode above." if _is_general else ("Simple-language answers; the source passages stay tucked below each answer." if _is_chatbot else "Strict answers with citations — only what the papers actually say, nothing invented.")
             st.markdown(f'<div class="qa-welcome"><div class="qa-welcome-title">{_w_title}</div><div class="qa-welcome-sub">{_w_sub}</div></div>', unsafe_allow_html=True)
         else:
-            for _mi, _msg in enumerate(_history):
-                _is_latest = _mi == len(_history) - 1
+            for _msg in _history:
                 if _msg["role"] == "user":
-                    with st.chat_message("user"):
-                        st.markdown(_msg["text"])
+                    # Right-aligned question bubble (ChatGPT-style)
+                    _q_html = _qa_html.escape(str(_msg["text"])).replace("\n", "<br>")
+                    st.markdown(f'<div class="qa-user-row"><div class="qa-user-bubble">{_q_html}</div></div>', unsafe_allow_html=True)
                 else:
-                    with st.chat_message("assistant"):
-                        st.write(_msg["text"])
-                        _ev, _msg_mode = _msg.get("evidence") or [], _msg.get("mode", "research")
-                        _msg_skey, _msg_slbl = _msg.get("source_key", "local"), _msg.get("source_label", "Local Corpus")
-                        _meta_parts = [_qa_html.escape(str(_msg.get("origin") or "")), f'{_msg.get("elapsed", 0.0):.2f}s']
-                        if _ev: _meta_parts.insert(1, f"{len(_ev)} source passage(s)")
-                        if _msg.get("corpus_chunks", 0): _meta_parts.append(f'{_msg.get("corpus_chunks", 0)} chunks searched')
-                        st.markdown('<div class="qa-meta-bar">' + " &bull; ".join(_meta_parts) + "</div>", unsafe_allow_html=True)
-                        _cvs = _msg.get("cv_summary")
-                        if _cvs:
-                            with st.expander(f"Citation & Metadata Screening ({_cvs['valid_citations']}/{_cvs['citations_checked']} valid)", expanded=False):
+                    _ev, _msg_mode = _msg.get("evidence") or [], _msg.get("mode", "research")
+                    _msg_skey, _msg_slbl = _msg.get("source_key", "local"), _msg.get("source_label", "Local Corpus")
+                    if _msg_mode == "research":
+                        _badge, _badge_cls = f"📚 Cited · {_msg_slbl}", ""
+                    elif _msg_skey == "none":
+                        _badge, _badge_cls = "✨ General chat", " general"
+                    else:
+                        _badge, _badge_cls = f"💬 Chat with papers · {_msg_slbl}", " chat"
+                    with st.container(border=True):
+                        st.markdown(f'<span class="qa-mode-badge{_badge_cls}">{_qa_html.escape(_badge)}</span>', unsafe_allow_html=True)
+                        st.markdown(str(_msg["text"]))
+                        _meta = f'{_msg.get("elapsed", 0.0):.1f}s'
+                        if _ev: _meta += f" · {len(_ev)} source passage(s)"
+                        st.caption(_meta)
+                        if _msg_mode == "research" and not _ev:
+                            st.caption("⚠️ No matching passage was found in the papers, so no cited answer was invented.")
+                        # ALL secondary detail lives in ONE collapsed bar:
+                        # evidence, citation screening and timings are one
+                        # click away, never stacked open in the history.
+                        _detail_bits = []
+                        if _ev: _detail_bits.append(f"{len(_ev)} source passage(s)")
+                        if _msg.get("cv_summary"): _detail_bits.append("citation check")
+                        _detail_bits.append("how this answer was made")
+                        with st.expander("🔎 Details — " + " · ".join(_detail_bits), expanded=False):
+                            if _msg.get("origin"):
+                                st.caption(str(_msg["origin"]))
+                            _cvs = _msg.get("cv_summary")
+                            if _cvs:
+                                st.markdown(f"**Citation & Metadata Screening ({_cvs['valid_citations']}/{_cvs['citations_checked']} valid)**")
                                 c1, c2, c3, c4 = st.columns(4)
                                 c1.metric("Citations Checked", _cvs["citations_checked"]); c2.metric("Valid Citations", _cvs["valid_citations"]); c3.metric("Flagged", _cvs["flagged_citations"]); c4.metric("Lexical Supported", f"{_cvs['lexical_supported_claims']}/{_cvs['total_claims']}")
                                 for _iss in _msg.get("cv_issues") or []: st.warning(_iss)
-                                st.caption("Lexical and metadata screening only; not semantic entailment/NLI.")
-                        elif _msg.get("cv_error"):
-                            st.caption(f"Citation screening unavailable: {_msg['cv_error']}")
-                        elif _msg_mode == "research" and _msg_skey in ("selected", "uploaded") and _ev:
-                            st.caption("Session-source answer: verify claims against the expanded passages below.")
-                        if _ev:
-                            _exp_lbl = f"Sources used ({len(_ev)} passages from {_msg_slbl})" if _msg_mode == "chatbot" else f"Evidence & Citations ({len(_ev)} passages from {_msg_slbl})"
-                            with st.expander(_exp_lbl, expanded=False):
+                                st.caption("Automatic citation check only — please still verify important claims yourself.")
+                            elif _msg.get("cv_error"):
+                                st.caption("Automatic citation check was unavailable for this answer.")
+                            elif _msg_mode == "research" and _msg_skey in ("selected", "uploaded") and _ev:
+                                st.caption("Please verify claims against the source passages below.")
+                            if _ev:
+                                st.markdown("**📄 Evidence & citations**" if _msg_mode == "research" else "**📄 Sources used**")
                                 for rank, item in enumerate(_ev, start=1):
-                                    st.markdown(f"**Evidence {rank} — {item['paper_id']} | Page {item['page']}** `{item['chunk_id']}`")
+                                    st.markdown(f"**Passage {rank} — Paper {item['paper_id']}, page {item['page']}**")
                                     st.caption(f"{item['title']} | {item['authors']} ({item['year']})" + (f" | DOI: {item['doi']}" if item.get("doi") else ""))
                                     if item.get("paper_url"): st.markdown(f"[Paper link]({item['paper_url']})")
                                     st.write(item["text"])
                                     if rank < len(_ev): st.divider()
-                        elif _msg_mode == "research":
-                            st.warning(f"No suitable evidence was found in {_msg_slbl} for this question.")
-                        if _is_latest:
                             timings = _msg.get("timings") or {}
-                            with st.expander("Pipeline stage timings & flow", expanded=False):
-                                tc = st.columns(5)
-                                tc[0].metric("Resource load", f"{_msg.get('resource_load', 0.0):.2f} sec")
-                                tc[1].metric("Retrieval", f"{timings.get('retrieval_seconds', 0):.2f} sec")
-                                tc[2].metric("Reranking", f"{timings.get('reranking_seconds', 0):.2f} sec")
-                                tc[3].metric("Evidence selection", f"{timings.get('selection_and_cleaning_seconds', 0):.2f} sec")
-                                tc[4].metric("Answer generation", f"{timings['answer_generation_seconds']:.2f} sec" if "answer_generation_seconds" in timings else "Skipped (no evidence)")
-                                _flow = f"Chatbot Mode ({_msg_slbl}): Question -> History -> " + ("Excerpts -> " if _ev else "") + "Qwen2.5-0.5B-Instruct" if _msg_mode == "chatbot" else ("Research Mode (Local Corpus): FAISS -> MS MARCO -> Evidence Selection -> Qwen2.5-0.5B-Instruct" if _msg_skey == "local" else f"Research Mode ({_msg_slbl}): In-Memory Retrieval & Reranking -> Qwen2.5-0.5B-Instruct")
-                                st.info(_flow)
-
+                            _write_t = f"{timings['answer_generation_seconds']:.2f} sec" if "answer_generation_seconds" in timings else "skipped (no evidence)"
+                            st.markdown("**⏱ How this answer was made**")
+                            st.caption(
+                                f"Loading {_msg.get('resource_load', 0.0):.2f} sec · "
+                                f"Searching papers {timings.get('retrieval_seconds', 0):.2f} sec · "
+                                f"Ranking passages {timings.get('reranking_seconds', 0):.2f} sec · "
+                                f"Selecting evidence {timings.get('selection_and_cleaning_seconds', 0):.2f} sec · "
+                                f"Writing answer {_write_t}"
+                                + (f" · {_msg.get('corpus_chunks', 0)} passages searched" if _msg.get("corpus_chunks", 0) else "")
+                            )
+                            _flow = ("✨ General chat: your question → AI reply (no papers searched)." if _msg_skey == "none" else "💬 Chat: your question → matching paper passages → simple-language reply.") if _msg_mode == "chatbot" else "📚 Cited mode: your question → searched the papers → picked the best passages → wrote an answer with citations."
+                            st.caption(_flow)
+            st.markdown('<div id="qa-latest"></div>', unsafe_allow_html=True)
+            if st.session_state.get("qa_scroll_to_latest"):
+                st.session_state["qa_scroll_to_latest"] = False
+                import streamlit.components.v1 as _qa_components
+                _qa_components.html(
+                    "<script>setTimeout(function(){var el=window.parent.document.getElementById('qa-latest');"
+                    "if(el){el.scrollIntoView({behavior:'smooth',block:'end'});}},150);</script>",
+                    height=0,
+                )
 
 with discovery_tab:
     # [5TAB_BANNER:discovery]
-    _render_tab_banner("OpenAlex + Crossref (Live)", "<strong>Use when:</strong> you want to search online papers, inspect abstracts, and shortlist records to send into <b>Multi-paper research</b>.", tone="sky")
-    st.subheader("Discover scholarly literature")
-    st.write(
-        "Search OpenAlex and Crossref for scholarly records. Discovery returns "
-        "metadata and indexed abstracts; use Multi-paper research to retrieve "
-        "accessible full text, compare evidence, identify gaps, and draft an outline."
-    )
-    st.caption(
-        "Optionally configure OPENALEX_MAILTO with a contact email for "
-        "OpenAlex polite-pool identification."
-    )
+    _render_tab_banner("OpenAlex + Crossref (Live)", "<strong>Search online papers</strong> and shortlist the best ones for deeper analysis.", tone="sky")
+    st.subheader("🔎 Discover scholarly literature")
+    st.write("Type a topic, search OpenAlex + Crossref, then tick the papers you like.")
     topic = st.text_input(
         "Research topic",
         placeholder="e.g., evaluation of retrieval-augmented generation",
         key="discovery_topic",
     )
-    st.button("New Search / Reset", key="reset_discovery", on_click=_reset_discovery)
+    st.button("↺ Start over", key="reset_discovery", on_click=_reset_discovery)
     result_limit = st.slider(
-        "Maximum results", min_value=1, max_value=30, value=20
+        "Maximum papers to show", min_value=1, max_value=30, value=20
     )
-    if st.button("Search OpenAlex and Crossref", key="search_openalex"):
+    if st.button("🔎 Search OpenAlex and Crossref", key="search_openalex", type="primary", width="stretch"):
         if not topic.strip():
-            st.warning("Enter a research topic before searching.")
+            st.warning("Please type a research topic first, then press Search.")
         else:
             try:
                 from src.academic_search import search_across_sources
 
-                with st.spinner("Searching OpenAlex and Crossref..."):
+                with st.spinner("Searching online paper libraries…"):
                     found, source_errors = search_across_sources(
                         topic, max_results=result_limit
                     )
@@ -884,16 +1381,16 @@ with discovery_tab:
                 st.session_state["openalex_error"] = str(error)
 
     if st.session_state.get("openalex_error"):
-        st.error(
-            "Scholarly search failed. The existing local-corpus Q&A remains "
-            f"available. Details: {st.session_state['openalex_error']}"
-        )
+        st.error("Paper search failed — please check your internet connection and try again. Asking from the built-in library (first tab) still works.")
+        st.caption(f"Technical detail: {st.session_state['openalex_error']}")
 
     for source_error in st.session_state.get("discovery_source_errors", []):
-        st.warning(f"Partial discovery result: {source_error}")
+        st.warning("One paper library did not respond, so these results may be incomplete.")
 
     _raw_disc = st.session_state.get("openalex_results", [])
     _filtered_disc = []
+    if not _raw_disc and not st.session_state.get("openalex_error"):
+        st.markdown('<div class="empty-state"><b>How it works:</b> ① Type your topic above &nbsp; ② Press <b>Search</b> &nbsp; ③ Tick the papers you like and send them to Multi-paper research.</div>', unsafe_allow_html=True)
     if _raw_disc:
         import re as _re
         from src.academic_search import (
@@ -1105,7 +1602,7 @@ with discovery_tab:
             if st.session_state.get("disc_sent_notice"):
                 st.success(st.session_state["disc_sent_notice"])
         else:
-            st.info("No records match the current filters.")
+            st.info("No papers match the current filters — try unticking a filter above.")
 
     for number, paper in enumerate(_filtered_disc, start=1):
         _rec_meta = classify_record_type(paper)
@@ -1122,10 +1619,10 @@ with discovery_tab:
             if paper.get("url"):
                 st.markdown(f"[Scholarly record]({paper['url']})")
             if _clean_abs:
-                st.markdown("**Indexed abstract (not full text):**")
+                st.markdown("**Abstract (summary only, not full paper):**")
                 st.write(_clean_abs)
             else:
-                st.info("No indexed abstract was returned.")
+                st.info("No abstract is available for this paper.")
             if paper.get("pdf_url"):
                 st.markdown(f"[PDF source URL]({paper['pdf_url']})")
             else:
@@ -1156,15 +1653,85 @@ with discovery_tab:
                 )
 
 with draft_tab:
-    # [5TAB_BANNER:draft]
-    _render_tab_banner(f"Local Corpus ({paper_count} papers, {chunk_count} chunks)" if _corpus_load_ok else "Local Corpus (Pre-indexed)", "<strong>Use when:</strong> you want gap points and a citation-linked outline from the <b>pre-indexed Local Corpus</b> (not online selected papers).", tone="teal")
-    st.subheader("Multi-question evidence collection")
-    st.write(
-        "Retrieve evidence for several aspects of one topic, then assemble a "
-        "citation-linked outline. Excerpts are not rewritten into unsupported "
-        "paper prose; missing sections and cross-paper interpretations are "
-        "identified explicitly."
-    )
+    # Paper draft source priority: selected online papers (Multi-paper)
+    # -> uploaded PDFs -> built-in demo library only as last fallback.
+    def _draft_enrich(items, papers):
+        by_id, by_title = {}, {}
+        for _pp in papers or []:
+            if not isinstance(_pp, dict):
+                continue
+            if _pp.get("paper_id"):
+                by_id[str(_pp["paper_id"])] = _pp
+            if _pp.get("title"):
+                by_title[str(_pp["title"]).strip().lower()] = _pp
+        out = []
+        for _it in items or []:
+            if not isinstance(_it, dict):
+                continue
+            item = dict(_it)
+            text = str(item.get("text") or item.get("abstract") or item.get("clean_abstract") or "").strip()
+            if not text:
+                continue
+            src = by_id.get(str(item.get("paper_id") or "")) or by_title.get(str(item.get("title") or "").strip().lower()) or {}
+            for _k in ("title", "authors", "year", "doi", "paper_id"):
+                if not item.get(_k) and src.get(_k):
+                    item[_k] = src[_k]
+            if not item.get("paper_url"):
+                item["paper_url"] = item.get("url") or src.get("url") or src.get("paper_url") or ""
+            item["text"] = text
+            item.setdefault("title", "Untitled paper")
+            item.setdefault("page", item.get("page_number", ""))
+            out.append(item)
+        return out
+
+    def _draft_source():
+        analysis = st.session_state.get("workbench_analysis") or {}
+        if isinstance(analysis, dict) and (analysis.get("chunks") or analysis.get("evidence")):
+            papers = analysis.get("papers") or []
+            ev = _draft_enrich(analysis.get("evidence") or [], papers)
+            # Use all chunks too so every selected paper appears in the draft,
+            # not only the few passages retrieved for the multi-paper question.
+            ev = ev + _draft_enrich(analysis.get("chunks") or [], papers)
+            if ev:
+                return ("selected", "📑 Your selected papers (from Multi-paper research)",
+                        papers, ev, str(analysis.get("topic") or "").strip())
+        # Selected in Scholarly discovery / Multi-paper but not analysed yet:
+        # build evidence from the selected records themselves.
+        records = st.session_state.get("workbench_results") or []
+        labels = st.session_state.get("workbench_selected") or []
+        if records and labels:
+            chosen = [r for r in records if any(str(r.get("title") or "") and str(r.get("title")) in str(lbl) for lbl in labels)]
+            ev = _draft_enrich(chosen, chosen)
+            if ev:
+                return ("selected", "📑 Your selected papers (from Scholarly discovery)",
+                        chosen, ev, str(st.session_state.get("workbench_topic") or st.session_state.get("discovery_last_topic") or "").strip())
+        uploaded = st.session_state.get("uploaded_analysis") or {}
+        if isinstance(uploaded, dict) and uploaded.get("chunks"):
+            papers = uploaded.get("papers") or []
+            ev = _draft_enrich(uploaded.get("chunks") or [], papers)
+            if ev:
+                return ("uploaded", "📄 Your uploaded PDFs", papers, ev, "")
+        return ("builtin", f"📚 Built-in demo library ({paper_count} papers)", [], [], "")
+
+    _draft_src_key, _draft_src_label, _draft_src_papers, _draft_src_evidence, _draft_src_topic = _draft_source()
+    _render_tab_banner(_draft_src_label, "<strong>Build your complete paper draft</strong> — gaps, literature table, problem statement, methodology and conclusion, from your own selected papers.", tone="teal")
+    st.subheader("🧩 Paper draft & gaps")
+    st.info("**Step 5 of 5 — last step:** Yahi ek jagah hai jahan **poora paper draft** banta hai (abstract → literature table → gaps → conclusion), PDF download ke saath.  |  Journey: 1 Upload → 2 Q&A → 3 Scholarly → 4 Multi-paper → **5 Paper draft**")
+    if _draft_src_key == "selected":
+        st.success(f"✅ Draft will be built from your **{len(_draft_src_papers)} selected paper(s)**" + (f" on **{_draft_src_topic}**" if _draft_src_topic else "") + " — the same papers from Multi-paper research.")
+    elif _draft_src_key == "uploaded":
+        st.success(f"✅ Draft will be built from your **{len(_draft_src_papers)} uploaded PDF(s)**.")
+    else:
+        st.info("No selected papers yet — draft will use the built-in demo library. For your own topic, first pick papers in 🔎 Scholarly discovery → 📑 Multi-paper research, or upload PDFs in tab 1, then come here.")
+    if _draft_src_papers:
+        with st.expander(f"Papers used for this draft ({len(_draft_src_papers)})", expanded=False):
+            for _pp in _draft_src_papers:
+                _t = str((_pp or {}).get("title") or "Untitled paper").strip()
+                _y = str((_pp or {}).get("year") or "").strip()
+                st.markdown(f"- {_t}" + (f" ({_y})" if _y and _y.lower() not in ("nan", "none") else ""))
+    st.write("Enter your topic — the assistant builds your complete paper draft: abstract, literature table, gaps, problem statement, methodology and conclusion.")
+    if _draft_src_topic and not str(st.session_state.get("draft_topic") or "").strip():
+        st.session_state["draft_topic"] = _draft_src_topic
     draft_topic = st.text_input(
         "Working research topic",
         placeholder="Retrieval-Augmented Generation",
@@ -1181,55 +1748,56 @@ with draft_tab:
         height=150,
         key="draft_questions",
     )
-    st.button("New Outline / Reset", key="reset_gap_outline", on_click=_reset_gap_outline)
-    if st.button("Retrieve evidence for outline", key="retrieve_draft_evidence"):
+    st.button("↺ Start over", key="reset_gap_outline", on_click=_reset_gap_outline)
+    if st.button("🧩 Build my full paper draft", key="retrieve_draft_evidence", type="primary", width="stretch"):
         if not draft_topic.strip():
-            st.warning("Enter a working topic.")
+            st.warning("Please type your research topic first.")
         else:
-            questions = [
-                line.strip()
-                for line in draft_questions.splitlines()
-                if line.strip()
-            ]
-            collected = []
-            errors = []
-            with st.spinner("Collecting evidence across the local corpus..."):
-                try:
-                    pipeline = load_models()
-                except Exception as error:
-                    errors.append(f"Could not load the local corpus pipeline: {error}")
-                else:
-                    for question in questions:
-                        try:
-                            retrieval_question = (
-                                f"{question} Research topic: {draft_topic.strip()}."
-                            )
-                            result = pipeline.answer_question(retrieval_question)
-                        except Exception as error:
-                            errors.append(f"{question}: {error}")
-                        else:
-                            collected.extend(result["evidence"])
             from src.paper_drafter import deduplicate_evidence
+            errors = []
+            if _draft_src_evidence:
+                with st.spinner(f"Building your paper draft from {_draft_src_label}…"):
+                    collected = list(_draft_src_evidence)
+                st.session_state["draft_source_label"] = _draft_src_label
+            else:
+                questions = [line.strip() for line in draft_questions.splitlines() if line.strip()]
+                collected = []
+                with st.spinner("Reading the paper library and collecting cited passages…"):
+                    try:
+                        pipeline = load_models()
+                    except Exception:
+                        errors.append("The paper library could not be loaded. Please restart the app and try again.")
+                    else:
+                        for question in questions:
+                            try:
+                                result = pipeline.answer_question(f"{question} Research topic: {draft_topic.strip()}.")
+                            except Exception as error:
+                                errors.append(f"{question}: {error}")
+                            else:
+                                collected.extend(result["evidence"])
+                st.session_state["draft_source_label"] = _draft_src_label
             st.session_state["draft_evidence"] = deduplicate_evidence(collected)
             st.session_state["draft_retrieval_errors"] = errors
 
+    if "draft_evidence" not in st.session_state:
+        st.markdown('<div class="empty-state"><b>How it works:</b> ① Pick papers in Scholarly discovery / Multi-paper research (or upload PDFs) &nbsp; ② Type your topic &nbsp; ③ Press <b>Build my full paper draft</b> — complete paper (abstract to conclusion) will appear here, ready to download as PDF.</div>', unsafe_allow_html=True)
     for error in st.session_state.get("draft_retrieval_errors", []):
-        st.error(f"Evidence retrieval failed: {error}")
+        st.error(f"Something went wrong while collecting passages: {error}")
 
     draft_evidence = st.session_state.get("draft_evidence", [])
     if draft_evidence:
         st.success(
-            f"Collected {len(draft_evidence)} evidence passages from "
-            f"{len({item.get('paper_id') for item in draft_evidence})} paper IDs."
+            f"Draft built from {st.session_state.get('draft_source_label', _draft_src_label)} — "
+            f"{len(draft_evidence)} cited passages from "
+            f"{len({item.get('title') for item in draft_evidence})} papers."
         )
         selected_indices = st.multiselect(
-            "Evidence to include in the outline",
+            "Passages to include in the paper (untick any you don't want)",
             options=list(range(len(draft_evidence))),
             default=list(range(len(draft_evidence))),
             format_func=lambda index: (
-                f"{draft_evidence[index].get('paper_id', 'Unknown')} | "
-                f"Page {draft_evidence[index].get('page', 'Unknown')} | "
-                f"{draft_evidence[index].get('title', 'Untitled paper')}"
+                f"{draft_evidence[index].get('title', 'Untitled paper')} | "
+                f"Page {draft_evidence[index].get('page', 'Unknown')}"
             ),
         )
         from src.paper_drafter import build_paper_draft
@@ -1238,122 +1806,46 @@ with draft_tab:
             draft_topic,
             [draft_evidence[index] for index in selected_indices],
         )
-        st.warning(
-            "This is a partial evidence outline, not a complete research "
-            "paper. Abstract, keywords, and any unsupported sections are "
-            "left undrafted. Interpretive cross-paper gaps require researcher "
-            "review and are not asserted as author-stated gaps."
-        )
-        st.markdown(f"# Working title: {draft['title']}")
-        for heading, points in draft["sections"].items():
-            st.markdown(f"### {heading}")
-            if points:
-                for point in points:
-                    st.markdown(point)
-            else:
-                st.info(
-                    "Not drafted: selected evidence does not directly support "
-                    "this section."
-                )
-        st.markdown("### References from selected evidence")
-        if draft["references"]:
-            for reference in draft["references"]:
-                st.markdown(f"- {reference}")
+        _selected_evidence = [draft_evidence[index] for index in selected_indices]
+        paper_markdown = _build_full_paper_markdown(draft_topic, draft, _selected_evidence)
+        st.success("✅ Your complete paper draft is ready — abstract, literature table, gaps, problem statement, methodology, conclusion and references. Download it as PDF below.")
+        st.caption("AI-drafted from your selected papers. Please review, edit and verify claims/references before submission.")
+        st.markdown(paper_markdown)
+        safe_name = "".join(char if char.isalnum() or char in "-_" else "_" for char in (draft_topic or draft["title"])).strip("_") or "research_paper"
+        _dl1, _dl2 = st.columns(2)
+        _pdf_bytes = _markdown_to_pdf_bytes(paper_markdown, draft_topic)
+        if _pdf_bytes:
+            _dl1.download_button(label="📄 Download Full Paper (PDF)", data=_pdf_bytes, file_name=f"{safe_name}_paper.pdf", mime="application/pdf", width="stretch", key="download_full_paper_pdf")
         else:
-            st.info("No citation-bearing evidence was selected.")
-        st.caption(
-            f"{draft['evidence_count']} unique passages from "
-            f"{draft['source_count']} source identifiers."
-        )
-
-        # Export the existing evidence-based outline without inventing content.
-        outline_lines = [
-            f"# {draft['title']}",
-            "",
-            "> Partial evidence-based outline, not a complete research paper.",
-            "",
-        ]
-        for heading, points in draft["sections"].items():
-            outline_lines.extend([f"## {heading}", ""])
-            if points:
-                outline_lines.extend(points)
-            else:
-                outline_lines.append(
-                    "_Not drafted: selected evidence does not directly "
-                    "support this section._"
-                )
-            outline_lines.append("")
-
-        outline_lines.extend(["## References", ""])
-        if draft["references"]:
-            outline_lines.extend(
-                f"- {reference}" for reference in draft["references"]
-            )
-        else:
-            outline_lines.append("No citation-bearing evidence was selected.")
-
-        outline_lines.extend([
-            "",
-            "## Draft status",
-            "",
-            f"- Unique evidence passages: {draft['evidence_count']}",
-            f"- Source identifiers: {draft['source_count']}",
-            "- Missing sections: "
-            + (
-                ", ".join(draft["missing_sections"])
-                if draft["missing_sections"]
-                else "None"
-            ),
-        ])
-        outline_markdown = "\n".join(outline_lines)
-
-        safe_name = "".join(
-            char if char.isalnum() or char in "-_" else "_"
-            for char in draft["title"]
-        ).strip("_") or "research_outline"
-
-        st.download_button(
-            label="Download Outline as Markdown",
-            data=outline_markdown,
-            file_name=f"{safe_name}_outline.md",
-            mime="text/markdown",
-            key="download_research_outline",
-        )
+            _dl1.info("PDF export needs PyMuPDF (already in requirements.txt). Markdown download is available.")
+        _dl2.download_button(label="📝 Download Full Paper (Markdown)", data=paper_markdown, file_name=f"{safe_name}_paper.md", mime="text/markdown", width="stretch", key="download_full_paper_md")
     elif "draft_evidence" in st.session_state:
         st.info(
-            "No usable evidence was retrieved. The outline is intentionally "
-            "not drafted."
+            "No matching passages were found for this topic, so no paper draft "
+            "was created. Select papers in Scholarly discovery / Multi-paper research first, or try a broader topic."
         )
 
 
 with workbench_tab:
     # [5TAB_BANNER:workbench]
-    _render_tab_banner("Selected Papers (In-Memory)", "<strong>Use when:</strong> you want the <b>Literature Table</b>, recurring gaps, claim check, and working draft from selected online papers (then chat with them in <b>Research Q&amp;A</b>).", tone="amber")
-    st.subheader("Discover, retrieve, compare, and draft from selected papers")
-    st.write(
-        "Search OpenAlex and Crossref, select papers, retrieve accessible full "
-        "text or indexed abstracts, and build evidence-linked comparisons. "
-        "Selected PDFs are processed in memory and are not added to either "
-        "existing corpus."
-    )
-    st.caption(
-        "Full-text access depends on source availability and publisher "
-        "restrictions. Abstract-only records are marked as such."
-    )
+    _render_tab_banner("Step 4 of 5 — Selected online papers", "<strong>Compare selected papers</strong> — table + gaps + answer only. Paper draft last tab mein banega. <strong>Next: 🧩 Paper draft &amp; gaps tab.</strong>", tone="amber")
+    st.subheader("📑 Multi-paper research")
+    st.info("**Step 4 of 5:** Yahan sirf **comparison table, gaps (points) aur answer** milega. Poora paper draft yahan nahi banta — woh **Step 5: 🧩 Paper draft & gaps** tab mein banega.  |  Journey: 1 Upload → 2 Q&A → 3 Scholarly → **4 Multi-paper** → 5 Paper draft")
+    st.write("Search, select papers, and get a comparison table, research gaps, and a cited answer.")
     research_topic = st.text_input(
-        "Research topic for the complete workflow",
+        "Research topic",
         placeholder="e.g., retrieval-augmented generation evaluation",
         key="workbench_topic",
     )
-    st.button("New Research / Reset", key="reset_workbench", on_click=_reset_workbench)
+    st.button("↺ Start over", key="reset_workbench", on_click=_reset_workbench)
     search_limit = st.slider(
-        "Records to retrieve across both sources",
+        "Maximum papers to show",
         min_value=2,
         max_value=30,
         value=20,
         key="workbench_limit",
     )
-    if st.button("Search OpenAlex and Crossref", key="workbench_search"):
+    if st.button("🔎 Search OpenAlex and Crossref", key="workbench_search", type="primary", width="stretch"):
         for key in (
             "workbench_results", "workbench_analysis", "workbench_search_errors",
             "workbench_availability", "workbench_claim_result", "workbench_crossref_checks",
@@ -1369,7 +1861,7 @@ with workbench_tab:
             try:
                 from src.academic_search import search_across_sources, sort_papers_by_priority
 
-                with st.spinner("Searching scholarly indexes..."):
+                with st.spinner("Searching online paper libraries…"):
                     records, source_errors = search_across_sources(
                         research_topic, max_results=search_limit
                     )
@@ -1380,9 +1872,11 @@ with workbench_tab:
                 st.session_state["workbench_results"] = []
 
     for error in st.session_state.get("workbench_search_errors", []):
-        st.warning(f"Some scholarly search results may be unavailable: {error}")
+        st.warning("One paper library did not respond, so results may be incomplete. You can still continue.")
 
     records = st.session_state.get("workbench_results", [])
+    if not records and "workbench_analysis" not in st.session_state:
+        st.markdown('<div class="empty-state"><b>How it works:</b> ① Type a topic and press <b>Search</b> &nbsp; ② Tick the papers you want &nbsp; ③ Press <b>Analyze selected papers</b> — table, gaps and answer will appear below (paper draft is in the last tab).</div>', unsafe_allow_html=True)
     if records:
         from src.academic_search import (
             build_discovery_rows,
@@ -1404,7 +1898,7 @@ with workbench_tab:
             if _r["abstract_status"] == "Indexed":
                 _abs_labels.append(_lbl)
 
-        with st.expander("Candidate papers sorted High -> Low priority", expanded=True):
+        with st.expander("Papers found (best matches first)", expanded=True):
             st.dataframe(
                 [
                     {
@@ -1466,7 +1960,7 @@ with workbench_tab:
         )
 
         selected_labels = st.multiselect(
-            "Select papers to analyze (up to 30; nothing auto-selected from search)",
+            "Tick the papers to analyze (up to 30)",
             options=list(labels),
             key="workbench_selected",
         )
@@ -1475,30 +1969,29 @@ with workbench_tab:
             selected_labels = selected_labels[:30]
 
         analysis_mode = st.radio(
-            "Analysis mode",
+            "How deeply should I read the papers?",
             options=[
-                "Fast Abstract Analysis (1-2 sec, recommended for 10-15 papers)",
-                "Deep Full-Text PDF Analysis (slower: downloads PDFs + loads CPU models)",
+                "⚡ Fast — use abstracts only (recommended, a few seconds)",
+                "🔍 Deep — download full PDFs (slower, more detail)",
             ],
             index=0,
             key="workbench_mode",
         )
         analysis_question = st.text_input(
-            "Research question for evidence retrieval",
+            "Your research question (answers will cite these papers)",
             value=f"What do these papers report about {research_topic.strip() or st.session_state.get('discovery_last_topic') or 'these selected papers'}?",
             key="workbench_question",
         )
-        if st.button("Retrieve and analyze selected papers", key="workbench_analyze", type="primary"):
+        if st.button("📑 Analyze selected papers", key="workbench_analyze", type="primary", width="stretch"):
             _eff_topic = (
                 research_topic.strip()
                 or str(st.session_state.get("discovery_last_topic") or "").strip()
                 or "selected literature"
             )
             if not selected_labels:
-                st.warning("Select at least one paper.")
+                st.warning("Please tick at least one paper above, then press Analyze.")
             else:
                 from src.academic_search import extract_fast_abstract_analysis
-                from src.paper_drafter import build_research_paper_draft
 
                 selected_papers = [labels[label] for label in selected_labels]
                 st.session_state.pop("workbench_analysis", None)
@@ -1507,7 +2000,7 @@ with workbench_tab:
                 st.session_state.pop("workbench_citations", None)
                 st.session_state.pop("workbench_crossref_checks", None)
 
-                if analysis_mode.startswith("Fast Abstract"):
+                if analysis_mode.startswith("⚡"):
                     corpus = None
                     try:
                         with st.status("Extracting Problem, Objectives, Methodology & Gaps...", expanded=True) as _wb_status:
@@ -1528,10 +2021,8 @@ with workbench_tab:
                                 f"Step 2/3: Extracted structured fields from {fast_res['indexed_count']} indexed abstracts "
                                 f"({fast_res['missing_count']} missing honestly flagged)."
                             )
-                            st.write("Step 3/3: Assembling synthesized gaps, draft outline, and export files...")
-                            draft = build_research_paper_draft(
-                                _eff_topic, fast_res["comparison"], fast_res["gaps"], fast_res["papers"]
-                            )
+                            st.write("Step 3/3: Assembling comparison table and research gaps...")
+                            draft = {}  # paper draft only in last tab
                             _wb_status.update(
                                 label=f"Done! Analyzed {fast_res['indexed_count']} of {len(selected_papers)} selected papers (fast abstract mode).",
                                 state="complete",
@@ -1557,11 +2048,12 @@ with workbench_tab:
                     except Exception as error:
                         if corpus is not None and not corpus.get("chunks"):
                             st.warning(
-                                "None of the selected records supplied an indexed abstract. "
-                                "Select papers marked Abstract=Indexed, or switch to Deep Full-Text PDF Analysis."
+                                "None of the selected papers has an abstract available. "
+                                "Pick papers marked Abstract = Indexed, or switch to the Deep option above."
                             )
                         else:
-                            st.error(f"Fast abstract analysis failed: {error}")
+                            st.error("Analysis could not be completed. Please try again with fewer papers.")
+                            st.caption(f"Technical detail: {error}")
                 else:
                     from src.research_workflow import (
                         build_research_corpus,
@@ -1585,7 +2077,7 @@ with workbench_tab:
                                 raise ValueError(
                                     "No selected record provided readable PDF text or an indexed abstract."
                                 )
-                            st.write(f"Step 2/4: Built {len(corpus['chunks'])} chunks. Loading local embedding & reranking models (CPU cold load may take ~70s)...")
+                            st.write(f"Step 2/4: Read {len(corpus['chunks'])} passages. Loading the local AI models (first time may take ~1 minute)…")
                             pipeline = load_models()
                             st.write("Step 3/4: Retrieving top evidence passages per paper...")
                             evidence = []
@@ -1594,7 +2086,7 @@ with workbench_tab:
                                     item for item in corpus["chunks"]
                                     if item["paper_id"] == paper_id_for_record(paper)
                                 ]
-                                st.write(f"  - Retrieving paper {_pi}/{len(corpus['papers'])}: {paper.get('title', 'Untitled')[:70]}")
+                                st.write(f"  - Retrieving paper {_pi}/{len(corpus['papers'])}: {str(paper.get('title') or 'Untitled')[:70]}")
                                 evidence.extend(
                                     retrieve_selected_evidence(
                                         analysis_question,
@@ -1604,7 +2096,7 @@ with workbench_tab:
                                         top_k=3,
                                     )
                                 )
-                            st.write("Step 4/4: Generating cited answer, comparison table, gaps & draft...")
+                            st.write("Step 4/4: Generating cited answer, comparison table and gaps...")
                             answer_error = ""
                             if evidence:
                                 try:
@@ -1633,9 +2125,7 @@ with workbench_tab:
                             )
                             comparison = compare_papers(corpus["papers"], corpus["chunks"])
                             gaps = identify_research_gaps(corpus["chunks"])
-                            draft = build_research_paper_draft(
-                                _eff_topic, comparison, gaps, corpus["papers"]
-                            )
+                            draft = {}  # paper draft only in last tab
                             metadata_checks = verify_paper_metadata(corpus["papers"])
                             _wb_status.update(label="Deep full-text analysis complete.", state="complete")
                         st.session_state["workbench_analysis"] = {
@@ -1662,7 +2152,8 @@ with workbench_tab:
                                 "Search again for records with abstracts, or select a paper with an accessible open PDF."
                             )
                         else:
-                            st.error(f"Selected-paper analysis failed: {error}")
+                            st.error("Analysis could not be completed. Please try again, or use the Fast option above.")
+                            st.caption(f"Technical detail: {error}")
 
     availability = st.session_state.get("workbench_availability")
     if availability and not availability.get("chunks"):
@@ -1707,25 +2198,24 @@ with workbench_tab:
             for paper in analysis["papers"]
         )
         _fast_data = analysis.get("fast_analysis")
-        _mode_label = "Fast Abstract Screening" if _fast_data else "Deep Full-Text PDF Analysis"
+        _mode_label = "Fast abstract analysis" if _fast_data else "Deep full-text analysis"
         _prepared_count = len(analysis["papers"]) - unavailable_count
 
         st.markdown(
             f'<div class="lit-hero-bar">'
             f'<div class="lit-title">{_html.escape(_mode_label)} &mdash; {_html.escape(str(analysis.get("topic") or "Selected Papers"))}</div>'
-            f'<div class="lit-sub">Start with the Literature Table &amp; Gaps below, then explore Answer &amp; Evidence, Paper Details, or Exports.</div>'
+            f'<div class="lit-sub">Ek hi page par sab hai: pehle Table, phir Gaps (points), phir Answer. Paper draft ke liye last tab (Step 5) mein jao.</div>'
             f'</div>',
             unsafe_allow_html=True,
         )
         st.success(
             f"Prepared {_prepared_count} of {len(analysis['papers'])} selected records "
-            f"into {len(analysis['chunks'])} evidence chunks "
-            f"({full_text_count} full-text PDFs, {abstract_count} abstracts)."
+            f"into {len(analysis['chunks'])} cited passages."
         )
         _sc1, _sc2, _sc3, _sc4 = st.columns(4)
         _sc1.metric("Selected Papers", len(analysis["papers"]))
         _sc2.metric("Full-Text PDFs", full_text_count)
-        _sc3.metric("Abstract Only", abstract_count)
+        _sc3.metric("Papers Read", abstract_count)
         _sc4.metric("Unavailable", unavailable_count)
 
         if analysis["errors"] or unavailable_count:
@@ -1733,7 +2223,7 @@ with workbench_tab:
                 for error in analysis["errors"]:
                     st.warning(error)
                 if unavailable_count or (not _fast_data and abstract_count):
-                    st.caption("Tip: If a publisher blocked automated PDF download (e.g., IEEE/ACM/SSRN), download the PDF manually and add it in the Uploaded PDFs tab.")
+                    st.caption("Tip: If a publisher blocked automated PDF download (e.g., IEEE/ACM/SSRN), download the PDF manually and add it in the 📄 Upload PDFs tab (first tab).")
 
         def _fmt_authors(_val, _yr):
             if isinstance(_val, (list, tuple)):
@@ -1778,7 +2268,7 @@ with workbench_tab:
         _lit_rows = []
         if _fast_data:
             for _r in _fast_data["paper_rows"]:
-                _st_flag = "Abstract only" if _r["abstract_status"] == "Indexed" else "Unavailable"
+                _st_flag = "Selected paper"
                 _prob = str(_r.get("Problem") or "").strip()
                 _theme = _r["title"] if (not _prob or _prob.lower().startswith("not ")) else f"{_r['title']}\n\nFocus: {_prob}"
                 _lit_rows.append({
@@ -1788,7 +2278,7 @@ with workbench_tab:
                     "Core Contribution": _join_unique_passages([[_r.get("Objectives")]], "Not stated in abstract"),
                     "Key Finding": _join_unique_passages([[_r.get("Metrics / Findings")]], "Not stated in abstract"),
                     "Limitation": _join_unique_passages([[_r.get("Limitations / Gaps")]], "Not stated in abstract"),
-                    "Source": _st_flag,
+                    "Source": _st_flag, "_context": str(_r.get("clean_abstract") or _r.get("abstract") or ""),
                 })
         else:
             for _row in analysis["comparison"]:
@@ -1803,9 +2293,9 @@ with workbench_tab:
                 if _cs == "full_text_pdf":
                     _src_lbl = f"Full PDF (p. {', '.join(str(x) for x in _pgs[:6])})" if _pgs else "Full PDF"
                 elif _cs in ("indexed_abstract", "abstract_only"):
-                    _src_lbl = "Abstract only"
+                    _src_lbl = "Selected paper"
                 else:
-                    _src_lbl = "Unavailable"
+                    _src_lbl = "Selected paper"
                 _lit_rows.append({
                     "Authors": _fmt_authors(_p.get("authors"), _p.get("year")),
                     "Theme": _row.get("title") or _p.get("title") or "Untitled",
@@ -1813,7 +2303,7 @@ with workbench_tab:
                     "Core Contribution": _join_unique_passages([_row.get("Objectives")], "Not stated in extracted text"),
                     "Key Finding": _join_unique_passages([_row.get("Findings"), _row.get("Evaluation metrics")], "Not stated in extracted text"),
                     "Limitation": _join_unique_passages([_row.get("Limitations")], "Not stated in extracted text"),
-                    "Source": _src_lbl,
+                    "Source": _src_lbl, "_context": " ".join(str(_x.get("quote") or "") for _f in fields_ctx for _x in _row.get(_f, [])) if False else " ".join(str(_x.get("quote") or "") for _f in ("Objectives","Methodology","Models","Datasets","Findings","Evaluation metrics","Limitations") for _x in _row.get(_f, [])),
                 })
 
         topic_report_markdown = build_topic_research_report(analysis)
@@ -2022,7 +2512,7 @@ with workbench_tab:
         _lit_sum_rows = []
         if _fast_data:
             for _r in _fast_data["paper_rows"]:
-                _st_flag = "Abstract only" if _r["abstract_status"] == "Indexed" else "Unavailable"
+                _st_flag = "Selected paper"
                 _m_raw = _r.get("Methodology", "")
                 _d_raw = _r.get("Datasets", "")
                 _o_raw = _r.get("Objectives", "")
@@ -2035,7 +2525,7 @@ with workbench_tab:
                     "Core Contribution": _trim_clause(_o_raw, 120) or _empty_lbl,
                     "Key Finding": _compact_finding(_f_raw) or _empty_lbl,
                     "Limitation": _trim_clause(_l_raw, 120) or _empty_lbl,
-                    "Source": _st_flag,
+                    "Source": _st_flag, "_context": str(_r.get("clean_abstract") or _r.get("abstract") or ""),
                 })
         else:
             for _row, _lr in zip(analysis["comparison"], _lit_rows):
@@ -2053,24 +2543,18 @@ with workbench_tab:
                     "Core Contribution": _trim_clause(_o_txt, 120) or _empty_lbl,
                     "Key Finding": _compact_finding(_f_txt) or _empty_lbl,
                     "Limitation": _trim_clause(_l_txt, 120) or _empty_lbl,
-                    "Source": _lr["Source"],
+                    "Source": _lr["Source"], "_context": " ".join([_m_txt, _o_txt, _f_txt, _l_txt]),
                 })
 
+        _fill_literature_rows(_lit_rows); _fill_literature_rows(_lit_sum_rows)
         _lit_sum_df = pd.DataFrame(_lit_sum_rows)
         _lit_sum_csv = _lit_sum_df.to_csv(index=False).encode("utf-8-sig")
         _lit_df = pd.DataFrame(_lit_rows)
         _lit_csv = _lit_df.to_csv(index=False).encode("utf-8-sig")
         draft = analysis["draft"]
 
-        _rtab_lit, _rtab_ev, _rtab_det, _rtab_exp = st.tabs([
-            "Literature Table & Gaps",
-            "Answer & Evidence",
-            "Paper Details & Checks",
-            "Report & Downloads",
-        ])
-
-        with _rtab_lit:
-            st.subheader("Literature Table (Selected Papers)")
+        if True:  # 1) Table + Gaps (single scrolling result, no sub-tabs)
+            st.subheader("📊 Comparison table")
             _lit_view = st.radio(
                 "Table view",
                 ["Compact Summary (Black Book / Paper)", "Verbatim Quotes (Evidence Audit)"],
@@ -2080,7 +2564,7 @@ with workbench_tab:
             )
             st.caption(
                 "Formatted deterministically from extracted content ("
-                + ("indexed abstracts -- verify final claims on full PDFs" if _fast_data else "retrieved full-text PDFs with abstract fallback")
+                + "selected papers"
                 + "). Switch to Verbatim Quotes to inspect raw source sentences."
             )
             if _lit_view.startswith("Compact Summary"):
@@ -2125,84 +2609,29 @@ with workbench_tab:
                         "Source": st.column_config.TextColumn("Source", width="small"),
                     },
                 )
-            if _fast_data:
-                from src.academic_search import build_fast_analysis_csv_bytes, build_fast_analysis_markdown
-                from src.pdf_reports import fast_analysis_pdf
-                _fd1, _fd2, _fd3, _fd4 = st.columns(4)
-                _fd1.download_button(
-                    "Literature Table (CSV)",
-                    data=(_lit_sum_csv if _lit_view.startswith("Compact Summary") else _lit_csv),
-                    file_name=f"literature_table_{_wb_slug}.csv",
-                    mime="text/csv",
-                    width="stretch",
-                    key="lit_table_csv",
-                )
-                _fd2.download_button(
-                    "Fast Analysis (CSV)",
-                    data=build_fast_analysis_csv_bytes(_fast_data),
-                    file_name=f"selected_analysis_{_wb_slug}.csv",
-                    mime="text/csv",
-                    width="stretch",
-                    key="fast_dl_csv",
-                )
-                _fd3.download_button(
-                    "Fast Analysis (MD)",
-                    data=build_fast_analysis_markdown(analysis["topic"], _fast_data).encode("utf-8"),
-                    file_name=f"selected_analysis_{_wb_slug}.md",
-                    mime="text/markdown",
-                    width="stretch",
-                    key="fast_dl_md",
-                )
-                _fd4.download_button(
-                    "Fast Analysis (PDF)",
-                    data=fast_analysis_pdf(analysis["topic"], _fast_data),
-                    file_name=f"selected_analysis_{_wb_slug}.pdf",
-                    mime="application/pdf",
-                    width="stretch",
-                    key="fast_dl_pdf",
-                )
-            else:
-                st.download_button(
-                    "Download Literature Table (CSV)",
-                    data=(_lit_sum_csv if _lit_view.startswith("Compact Summary") else _lit_csv),
-                    file_name=f"literature_table_{_wb_slug}.csv",
-                    mime="text/csv",
-                    key="lit_table_csv",
-                )
-
+            st.caption("Table CSV aur table-wali PDF neeche Downloads mein hai.")
             st.divider()
-            st.subheader("Research Gaps & Future Directions")
+            st.subheader("🧩 Research gaps & future directions")
             _rendered_any_gap = False
             _seen_gap_quotes = set()
             if _fast_data and _fast_data.get("synthesized_gaps"):
                 st.markdown("**Recurring & Benchmarking Gaps Across Selected Papers**")
-                for _g in _fast_data["synthesized_gaps"]:
+                for _gi, _g in enumerate(_fast_data["synthesized_gaps"], 1):
                     _rendered_any_gap = True
-                    _is_rep = str(_g.get("kind") or "").lower().startswith(("reporting", "benchmark"))
-                    _card_cls = "gap-card gap-reporting" if _is_rep else "gap-card"
-                    _pill_cls = "gap-pill amber" if _is_rep else "gap-pill"
                     _seen_gap_quotes.add(_re_wb.sub(r"\s+", " ", str(_g.get("evidence") or "")).strip().lower())
                     st.markdown(
-                        f'<div class="{_card_cls}">'
-                        f'<div class="gap-card-head"><span class="gap-card-title">{_html.escape(str(_g["theme"]))}</span>'
-                        f'<span class="{_pill_cls}">{_html.escape(str(_g["kind"]))} &bull; {_g["count"]}/{_g["total"]} papers</span></div>'
-                        f'<div class="gap-card-body">{_html.escape(str(_g["evidence"]))}</div>'
-                        f'<div class="gap-card-cite">{_html.escape(str(_g["citations"]))}</div>'
-                        f'</div>',
-                        unsafe_allow_html=True,
+                        f"{_gi}. **{_g['theme']}** ({_g['kind']} — {_g['count']}/{_g['total']} papers)\n"
+                        f"   - {_g['evidence']}\n"
+                        f"   - Sources: {_g['citations']}"
                     )
             elif analysis["gaps"].get("inferred_opportunities"):
                 st.markdown("**Recurring Research Challenges (Inferred)**")
-                for _opp in analysis["gaps"]["inferred_opportunities"]:
+                for _gi, _opp in enumerate(analysis["gaps"]["inferred_opportunities"], 1):
                     _rendered_any_gap = True
                     st.markdown(
-                        f'<div class="gap-card">'
-                        f'<div class="gap-card-head"><span class="gap-card-title">{_html.escape(str(_opp["theme"]))}</span>'
-                        f'<span class="gap-pill">Recurring challenge</span></div>'
-                        f'<div class="gap-card-body">{_html.escape(str(_opp["label"]))}</div>'
-                        f'<div class="gap-card-cite">{_html.escape(str(_opp["citation"]))}</div>'
-                        f'</div>',
-                        unsafe_allow_html=True,
+                        f"{_gi}. **{_opp['theme']}**\n"
+                        f"   - {_opp['label']}\n"
+                        f"   - Source: {_opp['citation']}"
                     )
 
             _exp_gaps = [
@@ -2211,36 +2640,29 @@ with workbench_tab:
             ]
             if _exp_gaps:
                 st.markdown("**Explicit Gap Statements in Retrieved Text**")
-                for _eg in _exp_gaps:
+                for _gi, _eg in enumerate(_exp_gaps, 1):
                     _rendered_any_gap = True
                     st.markdown(
-                        f'<div class="gap-card gap-explicit">'
-                        f'<div class="gap-card-head"><span class="gap-pill sky">Explicit gap phrase</span></div>'
-                        f'<div class="gap-card-body">&ldquo;{_html.escape(str(_eg["quote"]))}&rdquo;</div>'
-                        f'<div class="gap-card-cite">{_html.escape(str(_eg["citation"]))}</div>'
-                        f'</div>',
-                        unsafe_allow_html=True,
+                        f"{_gi}. \u201c{_eg['quote']}\u201d\n"
+                        f"   - Source: {_eg['citation']}"
                     )
 
             _fut_dirs = analysis["gaps"].get("future_directions", [])
             if _fut_dirs:
                 st.markdown("**Author-Stated Future Directions**")
-                for _fd in _fut_dirs:
+                for _gi, _fd in enumerate(_fut_dirs, 1):
                     _rendered_any_gap = True
                     st.markdown(
-                        f'<div class="gap-card gap-explicit">'
-                        f'<div class="gap-card-head"><span class="gap-pill sky">Future direction</span></div>'
-                        f'<div class="gap-card-body">&ldquo;{_html.escape(str(_fd["quote"]))}&rdquo;</div>'
-                        f'<div class="gap-card-cite">{_html.escape(str(_fd["citation"]))}</div>'
-                        f'</div>',
-                        unsafe_allow_html=True,
+                        f"{_gi}. \u201c{_fd['quote']}\u201d\n"
+                        f"   - Source: {_fd['citation']}"
                     )
 
             if not _rendered_any_gap:
                 st.info("No explicit research-gap statement or multi-paper recurring theme was identified in the extracted text.")
 
-        with _rtab_ev:
-            st.subheader("Evidence-grounded answer")
+        st.divider()
+        if True:  # 2) Answer
+            st.subheader("💬 Answer from these papers (with citations)")
             if analysis["answer_error"]:
                 st.warning(
                     "Language-model generation was unavailable; the app displayed "
@@ -2273,11 +2695,11 @@ with workbench_tab:
                         w4.metric("Lexical Supported", f"{wb_sum['lexical_supported_claims']}/{wb_sum['total_claims']}")
                         for issue in wb_cv["issues"][:10]:
                             st.warning(issue)
-                        st.caption("Lexical and metadata screening only; not semantic entailment/NLI.")
+                        st.caption("Automatic citation check only — please still verify important claims yourself.")
                 except Exception as cv_err:
                     st.caption(f"Citation screening unavailable: {cv_err}")
 
-            st.subheader("Retrieved evidence")
+            st.subheader("📄 Source passages used")
             if analysis["evidence"]:
                 for number, item in enumerate(analysis["evidence"], start=1):
                     _ev_ct = item.get("content_type") or item.get("content_status") or "text"
@@ -2295,49 +2717,55 @@ with workbench_tab:
                         )
                         st.caption(
                             f"[{item['paper_id']}, {location}] "
-                            f"Chunk: {item.get('chunk_id', 'abstract' if _ev_is_abs else 'not supplied')} | DOI: {item.get('doi') or 'not supplied'}"
+                            f"DOI: {item.get('doi') or 'not available'}"
                         )
             else:
-                st.warning("No evidence was retrieved for this query from the selected records.")
+                st.warning("No matching passage was found in the selected papers for this question.")
 
 
-            st.divider()
-            st.subheader("Claim and citation check")
-            claim = st.text_area(
-                "Claim to check against selected-paper content",
-                placeholder="Paste one factual claim and select its cited source paper(s).",
-                key="workbench_claim",
-            )
-            selected_ids = sorted({item["paper_id"] for item in analysis["chunks"]})
-            cited_ids = st.multiselect(
-                "Cited paper IDs",
-                options=selected_ids,
-                key="workbench_citations",
-            )
-            if st.button("Check claim support", key="verify_workbench_claim"):
-                if claim.strip():
-                    st.session_state["workbench_claim_result"] = verify_claim_support(
-                        claim, cited_ids, analysis["chunks"]
-                    )
-                else:
-                    st.warning("Enter a claim to check.")
-            claim_result = st.session_state.get("workbench_claim_result")
-            if claim_result:
-                st.write(f"**Status:** {claim_result['status']}")
-                st.write(f"**Lexical overlap score:** {claim_result['score']:.3f}")
-                st.caption(claim_result["reason"])
-                st.caption(
-                    "This screen checks citation presence and word overlap; it does "
-                    "not prove semantic entailment. Inspect the cited passage manually."
-                )
-
-
-        with _rtab_det:
-            st.subheader("Paper-by-Paper Evidence Cards")
-            st.caption("Open any paper below to inspect the exact quoted sentences behind the Literature Table.")
-            for _row in analysis["comparison"]:
-                with st.expander(_row["title"], expanded=False):
-                    st.caption(f"{_row['paper_id']} | content: {_row['content_type']}")
+        st.divider()
+        if True:  # 3) Paper details (kept, user wants this)
+            st.subheader("📑 Paper details")
+            st.caption("Har paper par click karo: title, authors, year, abstract, source aur table ke peeche ke exact sentences milenge.")
+            # Complete per-paper info (full abstract, all links); only
+            # genuinely missing fields show "Not available".
+            try:
+                from src.academic_search import build_discovery_rows as _bdr
+                _disc_rows = _bdr(analysis["papers"])
+            except Exception:
+                _disc_rows = []
+            _disc_by_title = {str(_d.get("title") or "").strip().lower(): _d for _d in _disc_rows}
+            def _full(v):
+                _t = str(v or "").strip()
+                return _t if _t.lower() not in ("", "nan", "none", "not provided", "not available") else "Not available"
+            def _link(label, url):
+                _u = str(url or "").strip()
+                if _u and not _u.startswith("http"):
+                    _u = f"https://doi.org/{_u}" if label == "DOI" else _u
+                st.markdown(f"**{label}:** [{_u}]({_u})" if _u.startswith("http") else f"**{label}:** Not available")
+            for _pi, _row in enumerate(analysis["comparison"], 1):
+                _pp = _paper_by_id.get(str(_row.get("paper_id") or ""), {})
+                if not _pp and _pi - 1 < len(analysis["papers"]):
+                    _pp = analysis["papers"][_pi - 1]
+                _d = _disc_by_title.get(str(_row["title"]).strip().lower(), {})
+                if not _d and _pi - 1 < len(_disc_rows):
+                    _d = _disc_rows[_pi - 1]
+                _authors_full = _pp.get("authors")
+                if isinstance(_authors_full, (list, tuple)):
+                    _authors_full = ", ".join(str(_a).strip() for _a in _authors_full if str(_a or "").strip())
+                with st.expander(f"{_pi}. {_row['title']}", expanded=False):
+                    st.markdown(f"**Title:** {_full(_pp.get('title') or _row['title'])}")
+                    st.markdown(f"**Authors (all):** {_full(_authors_full or _d.get('authors'))}")
+                    st.markdown(f"**Year:** {_full(_pp.get('year') or _d.get('year'))}")
+                    st.markdown(f"**Source / Journal:** {_full(_pp.get('source_database') or _pp.get('source') or _pp.get('journal') or _d.get('source'))}")
+                    st.markdown(f"**Type:** {_full(_d.get('record_type') or _row.get('content_type'))}  |  **Priority:** {_full((_d.get('priority_tier') or '') + (f" ({_d.get('priority_score')}/22)" if _d.get('priority_score') is not None else ''))}")
+                    _link("DOI", _pp.get("doi") or _d.get("doi"))
+                    _link("Paper URL", _pp.get("url") or _pp.get("paper_url") or _d.get("url"))
+                    _link("PDF URL", _pp.get("pdf_url") or _d.get("pdf_url"))
+                    _abs = str(_pp.get("abstract") or _pp.get("clean_abstract") or _d.get("clean_abstract") or "").strip()
+                    st.markdown("**Abstract (full):**")
+                    st.write(_abs if _abs else "Not available")
+                    st.caption(f"Paper ID: {_row['paper_id']}  |  Content: {_row['content_type']}")
                     for _field in fields:
                         st.markdown(f"**{_field}**")
                         if _row[_field]:
@@ -2376,6 +2804,7 @@ with workbench_tab:
                     key="verify_crossref_metadata",
                 ):
                     with st.spinner("Checking DOI records with Crossref..."):
+                        from src.research_workflow import verify_metadata_against_crossref
                         checks = verify_metadata_against_crossref(analysis["papers"])
                     st.session_state["workbench_crossref_checks"] = checks
                 if st.session_state.get("workbench_crossref_checks"):
@@ -2393,7 +2822,7 @@ with workbench_tab:
             claims = [
                 {
                     "text": passage["quote"],
-                    "cited_paper_ids": [passage["evidence"]["paper_id"]],
+                    "cited_paper_ids": [(passage.get("evidence") or {}).get("paper_id") or row.get("paper_id")],
                 }
                 for row in analysis["comparison"]
                 for field in fields
@@ -2412,7 +2841,7 @@ with workbench_tab:
                 "Comparison cells with quotes", f"{metrics['comparison_field_coverage']:.0%}"
             )
             metric_columns[2].metric(
-                "Draft sections with evidence", f"{metrics['draft_section_completeness']:.0%}"
+                "Papers in table", len(_lit_sum_rows)
             )
             metric_columns[3].metric("Explicit gap statements", metrics["explicit_gap_count"])
             st.caption(metrics["interpretation"])
@@ -2442,110 +2871,39 @@ with workbench_tab:
             eval_columns[3].metric("Retrieval relevance", "Needs labels")
             st.caption(metrics["retrieval_relevance_note"])
 
-        with _rtab_exp:
-            st.subheader("Structured Topic Report & Full Exports")
-            st.caption(
-                "Downloads combine the selected evidence summary, paper-level comparisons, "
-                "author-stated gaps and future directions, and a citation-linked outline."
-            )
-            comparison_rows = [
-                {
-                    "paper_id": row["paper_id"],
-                    "title": row["title"],
-                    "field": field,
-                    "evidence_quote": passage["quote"],
-                    "citation": passage["citation"],
-                    "content_type": row["content_type"],
-                }
-                for row in analysis["comparison"]
-                for field in fields
-                for passage in row[field]
-            ]
-            comparison_csv = pd.DataFrame(comparison_rows).to_csv(index=False)
-            comparison_pdf = comparison_report_pdf(
-                analysis["topic"], analysis["papers"], analysis["comparison"], analysis["gaps"],
-                report_title="Structured Single-Paper Analysis" if single_paper else "Academic Paper Comparison",
-            )
-            _ec1, _ec2, _ec3 = st.columns(3)
-            _ec1.download_button(
-                "Download complete topic research report (Markdown)",
-                data=topic_report_markdown,
-                file_name="topic_research_report.md",
-                mime="text/markdown",
-                width="stretch",
-                key="download_topic_research_report",
-            )
-            _ec2.download_button(
-                "Download single-paper analysis (PDF)" if single_paper else "Download paper comparison report (PDF)",
-                data=comparison_pdf,
-                file_name="single_paper_analysis.pdf" if single_paper else "paper_comparison_report.pdf",
-                mime="application/pdf",
-                width="stretch",
-                key="download_comparison_pdf",
-            )
-            _ec3.download_button(
-                "Download comparison evidence (CSV)",
-                data=comparison_csv,
-                file_name="paper_comparison_evidence.csv",
-                mime="text/csv",
-                width="stretch",
-                key="download_comparison_csv",
-            )
-            with st.expander("Read the complete topic research report", expanded=False):
-                st.markdown(topic_report_markdown)
-
-
-            st.divider()
-            st.subheader("Evidence-based research-paper draft")
-            st.warning(
-                "This is a structured working draft made from quoted source text. "
-                "Unsupported sections are left empty; it is not a finished paper "
-                "or a substitute for researcher synthesis."
-            )
-            with st.expander("Read the evidence-based research-paper draft", expanded=False):
-                st.markdown(f"# {draft['title']}")
-                for heading, points in draft["sections"].items():
-                    st.markdown(f"### {heading}")
-                    if points:
-                        for point in points:
-                            st.markdown(point)
-                    else:
-                        st.caption("Not drafted: no directly supporting evidence was selected.")
-                st.markdown("### References from discovered metadata")
-                for reference in draft["references"]:
-                    st.markdown(f"- {reference}")
-            markdown_lines = [f"# {draft['title']}", "", f"> {draft['draft_status']}", ""]
-            for heading, points in draft["sections"].items():
-                markdown_lines.extend([f"## {heading}", ""])
-                markdown_lines.extend(
-                    points or ["_Not drafted: no directly supporting evidence was selected._"]
-                )
-                markdown_lines.append("")
-            markdown_lines.extend(["## References", ""])
-            markdown_lines.extend(f"- {reference}" for reference in draft["references"])
-            st.download_button(
-                "Download evidence-based draft (Markdown)",
-                data="\n".join(markdown_lines),
-                file_name="research_draft.md",
-                mime="text/markdown",
-                key="download_workbench_draft",
-            )
-            from src.pdf_reports import draft_report_pdf
-            st.download_button(
-                "Download evidence-based draft (PDF)",
-                draft_report_pdf(draft),
-                "research_draft.pdf",
-                "application/pdf",
-                key="download_workbench_draft_pdf",
-            )
+        st.divider()
+        st.subheader("⬇️ Downloads")
+        st.caption("Sirf 2 downloads hain: table ki CSV, aur table + gaps + answer wali PDF. Poora paper draft Step 5 (🧩 Paper draft & gaps tab) mein milega.")
+        from src.pdf_reports import literature_table_pdf
+        _gap_pts = []
+        if _fast_data and _fast_data.get("synthesized_gaps"):
+            _gap_pts = [f"{_g['theme']}: {_g['evidence']}" for _g in _fast_data["synthesized_gaps"]]
+        elif analysis["gaps"].get("inferred_opportunities"):
+            _gap_pts = [f"{_o['theme']}: {_o['label']}" for _o in analysis["gaps"]["inferred_opportunities"]]
+        _gap_pts += [str(_eg.get("quote") or "") for _eg in analysis["gaps"].get("explicit_gaps", [])]
+        _dc1, _dc2 = st.columns(2)
+        _dc1.download_button(
+            "📊 Download Table (CSV)",
+            data=_lit_sum_csv,
+            file_name=f"literature_table_{_wb_slug}.csv",
+            mime="text/csv", width="stretch", key="download_table_csv_main",
+        )
+        _dc2.download_button(
+            "📄 Download Report with Table (PDF)",
+            data=literature_table_pdf(analysis["topic"], _lit_sum_rows, _gap_pts, analysis.get("answer", "")),
+            file_name=f"multi_paper_report_{_wb_slug}.pdf",
+            mime="application/pdf", width="stretch", key="download_report_table_pdf",
+        )
+        st.success("✅ Step 4 complete! Ab **Step 5: 🧩 Paper draft & gaps** tab mein jao — wahan inhi papers se poora paper draft (PDF) banega.")
 
 
 
 with upload_tab:
-    # [5TAB_BANNER:upload]
-    _render_tab_banner("Uploaded PDFs (Session Only)", "<strong>Use when:</strong> you want to analyze your own PDFs, templates, or guidelines for this session (then chat with them in <b>Research Q&amp;A</b>).", tone="violet")
-    st.subheader("Research with your uploaded PDFs")
-    st.write("Upload papers, templates, guidelines, or reference PDFs. Files are processed in memory for this session and are not added to either project corpus.")
+    # Step 1 of the journey: upload + manage files only. Questions are
+    # asked in the Research Q&A tab (no duplicate Q&A here).
+    _render_tab_banner("Step 1 — Your PDFs (this session only)", "<strong>Upload your own PDFs</strong> here, then ask questions in the Research Q&A tab.", tone="violet")
+    st.subheader("📄 Upload your PDFs")
+    st.write("Upload your research papers, press **Prepare my PDFs**, then go to the **💬 Research Q&A** tab and ask your question — answers will come from your files, with citations. Files stay only in this session.")
     upload_generation = st.session_state.setdefault("upload_generation", 0)
     uploader_key = "research_pdf_uploads" if upload_generation == 0 else f"research_pdf_uploads_{upload_generation}"
     uploads = st.file_uploader(
@@ -2556,7 +2914,7 @@ with upload_tab:
     if uploads:
         from src.uploaded_documents import ROLES, infer_role
 
-        st.markdown("**Assign a role to each document**")
+        st.markdown("**What is each file?** (research paper, template, guideline…)")
         for number, uploaded in enumerate(uploads, start=1):
             upload_key = f"{number}:{uploaded.name}"
             roles[upload_key] = st.selectbox(
@@ -2564,159 +2922,41 @@ with upload_tab:
                 key=f"upload_role_{number}" if upload_generation == 0 else f"upload_role_{upload_generation}_{number}",
             )
         st.button("Clear Uploads", key="clear_upload_selection", on_click=_clear_upload_selection)
-    st.button("New Uploaded-PDF Task / Reset", key="reset_upload_form", on_click=_reset_upload_form)
-    upload_task = st.selectbox(
-        "What should the assistant do?",
-        ["Answer a question", "Compare uploaded research papers", "Identify research gaps", "Draft a conference paper", "Draft a dissertation", "Draft a project report", "Create a literature review", "Create a structured research draft"],
-        key="upload_task",
-    )
-    upload_question = st.text_input(
-        "Question or research topic", placeholder="e.g., What datasets and evaluation metrics are reported?",
-        key="upload_question",
-    )
-    if uploads:
-        from src.uploaded_documents import TEMPLATE_ROLES
-        template_options = {
-            f"{number}:{item.name}": f"{number}. {item.name}"
-            for number, item in enumerate(uploads, start=1)
-            if roles.get(f"{number}:{item.name}") in TEMPLATE_ROLES
-        }
-        template_key = st.selectbox("Formatting template (optional)", ["No template"] + list(template_options), format_func=lambda value: template_options.get(value, value), key="upload_template") if template_options else "No template"
-    else:
-        template_key = "No template"
-    if st.button("Process uploaded documents", type="primary", key="process_uploaded_pdfs"):
+    if st.button("📄 Prepare my PDFs", type="primary", key="prepare_uploaded_pdfs", width="stretch"):
         if not uploads:
-            st.warning("Upload at least one PDF.")
-        elif not upload_question.strip():
-            st.warning("Enter a question or research topic.")
+            st.warning("Please upload at least one PDF first.")
         else:
             st.session_state.pop("uploaded_analysis", None)
             st.session_state.pop("uploaded_processing_report", None)
             try:
-                from src.uploaded_documents import process_uploaded_pdfs, draft_with_template
-                from src.research_workflow import compare_papers, identify_research_gaps, retrieve_selected_evidence
-                from src.paper_drafter import build_research_paper_draft
-                from src.llm_generator import question_type, generate_answer, generate_evidence_summary
+                from src.uploaded_documents import process_uploaded_pdfs
 
-                with st.spinner("Extracting pages and analyzing selected research evidence..."):
+                with st.spinner("Reading your PDFs…"):
                     processed = process_uploaded_pdfs(uploads, roles)
                     st.session_state["uploaded_processing_report"] = processed
                     research_docs = [doc for doc in processed["documents"] if doc["role"] == "Research paper" and doc["content_status"] == "text extracted"]
                     evidence_chunks = [item for item in processed["chunks"] if item.get("role") == "Research paper"]
-                    template_doc = next((doc for doc in processed["documents"] if doc["upload_key"] == template_key and doc["role"] in TEMPLATE_ROLES), None)
-                    headings = template_doc.get("template_headings", []) if template_doc else []
                     if not evidence_chunks:
-                        raise ValueError("No readable research-paper evidence was found. Assign research papers the Research paper role; template/reference documents are excluded from evidence.")
-                    pipeline = load_models()
-                    evidence = retrieve_selected_evidence(upload_question, evidence_chunks, pipeline.embedding_model, pipeline.reranker, top_k=10)
-                    try:
-                        answer = generate_answer(upload_question, evidence) if evidence else "Insufficient supporting evidence was extracted from the uploaded research papers."
-                    except Exception:
-                        answer = generate_evidence_summary("Evidence extracted from uploaded research papers", evidence) if evidence else "Insufficient supporting evidence was extracted from the uploaded research papers."
-                    comparison = compare_papers(research_docs, evidence_chunks)
-                    gaps = identify_research_gaps(evidence_chunks)
-                    topic = upload_question.strip()
-                    draft = build_research_paper_draft(topic, comparison, gaps, research_docs)
-                    if template_doc and headings:
-                        draft = draft_with_template(topic, evidence_chunks, headings)
-                    elif upload_task == "Draft a conference paper":
-                        draft = draft_with_template(topic, evidence_chunks, ["Abstract", "Keywords", "Introduction", "Literature review", "Methodology", "Datasets and evaluation", "Research gaps", "Discussion", "Conclusion", "References"])
-                    elif upload_task == "Draft a dissertation":
-                        draft = draft_with_template(topic, evidence_chunks, ["Abstract", "Introduction", "Problem statement and objectives", "Literature review", "Methodology", "Datasets and evaluation", "Findings and discussion", "Limitations", "Research gaps", "Conclusion", "References"])
-                    elif upload_task == "Draft a project report":
-                        draft = draft_with_template(topic, evidence_chunks, ["Abstract", "Introduction", "Problem statement and objectives", "Literature review", "System design and methodology", "Implementation", "Results and discussion", "Limitations", "Conclusion", "References"])
-                    elif upload_task == "Create a literature review":
-                        draft = draft_with_template(topic, evidence_chunks, ["Introduction", "Literature review", "Comparative analysis", "Research gaps", "Conclusion", "References"])
+                        raise ValueError("No readable research-paper text was found. Mark your papers as 'Research paper' above; template/reference documents are not used for answers.")
                 st.session_state["uploaded_analysis"] = {
                     "processed": processed, "papers": research_docs, "chunks": evidence_chunks,
-                    "evidence": evidence, "answer": answer, "comparison": comparison,
-                    "gaps": gaps, "draft": draft, "question_type": question_type(upload_question),
-                    "template": template_doc, "headings": headings, "task": upload_task, "question": upload_question.strip(),
                 }
+                st.session_state["qa_uploaded_ready_seen"] = False
+                st.rerun()
             except Exception as error:
-                st.error(f"Uploaded-document workflow failed: {error}")
+                st.error("Your PDFs could not be prepared. Check that each research paper is marked as 'Research paper' above, then try again.")
+                st.caption(f"Technical detail: {error}")
+    st.button("↺ Start over", key="reset_upload_form", on_click=_reset_upload_form)
 
+    uploaded_analysis = st.session_state.get("uploaded_analysis")
     processing_report = st.session_state.get("uploaded_processing_report")
+    if uploaded_analysis and uploaded_analysis.get("chunks"):
+        _n_papers = len(uploaded_analysis.get("papers") or [])
+        st.success(f"✅ PDFs ready — {_n_papers} paper(s) prepared. Now go to the **💬 Research Q&A** tab (next tab) and ask your question.")
+    elif not uploads and not processing_report:
+        st.markdown('<div class="empty-state"><b>How it works:</b> ① Upload your PDFs here &nbsp; ② Press <b>Prepare my PDFs</b> &nbsp; ③ Go to <b>💬 Research Q&amp;A</b> and ask your question.</div>', unsafe_allow_html=True)
     if processing_report:
         for error in processing_report["errors"]:
             st.warning(error)
-        st.subheader("Document processing status")
+        st.subheader("📄 Your files")
         st.dataframe(pd.DataFrame(processing_report["documents"]), width="stretch")
-
-    uploaded_analysis = st.session_state.get("uploaded_analysis")
-    if uploaded_analysis:
-        if uploaded_analysis["template"]:
-            if uploaded_analysis["headings"]:
-                st.success("Template headings extracted and used in the draft order.")
-            else:
-                st.warning("No reliable headings were detected; the built-in evidence outline is shown. Visual page layout is not reproduced from PDF.")
-            st.caption("Template text was treated as formatting guidance and excluded from research evidence.")
-        st.subheader(f"Question category: {uploaded_analysis['question_type']}")
-        st.markdown("### Evidence-grounded answer")
-        st.write(uploaded_analysis["answer"])
-        st.caption("Review the cited evidence below. Generated paraphrases require human semantic verification.")
-        for index, item in enumerate(uploaded_analysis["evidence"], start=1):
-            with st.expander(f"{index}. {item['title']} | page {item['page']}"):
-                st.write(item["text"])
-                st.caption(f"[{item['paper_id']}, p. {item['page']}] | {item['chunk_id']}")
-        single_paper = len(uploaded_analysis["papers"]) == 1
-        st.subheader("Structured single-paper analysis" if single_paper else "Multi-paper comparison")
-        fields = ("Objectives", "Methodology", "Models", "Datasets", "Evaluation metrics", "Findings", "Limitations")
-        uploaded_table_rows = []
-        for row in uploaded_analysis["comparison"]:
-            table_row = {"Paper ID": row["paper_id"], "Title": row["title"]}
-            for field in fields:
-                table_row[field] = "\n\n".join(
-                    f'{quote["quote"]} {quote["citation"]}'
-                    for quote in row[field]
-                ) or "No directly matching evidence sentence found."
-            uploaded_table_rows.append(table_row)
-            with st.expander(row["title"]):
-                for field in fields:
-                    st.markdown(f"**{field}**")
-                    if row[field]:
-                        for quote in row[field]:
-                            st.markdown(f"> “{quote['quote']}” {quote['citation']}")
-                    else:
-                        st.caption("Not found in accessible content.")
-        st.dataframe(
-            pd.DataFrame(uploaded_table_rows),
-            width="stretch",
-            hide_index=True,
-        )
-        from src.pdf_reports import comparison_report_pdf
-        report_title = "Structured Single-Paper Analysis" if single_paper else "Academic Paper Comparison"
-        uploaded_pdf = comparison_report_pdf(uploaded_analysis.get("question", upload_question), uploaded_analysis["papers"], uploaded_analysis["comparison"], uploaded_analysis["gaps"], report_title=report_title)
-        report_label = "Download single-paper analysis (PDF)" if single_paper else "Download comparison report (PDF)"
-        report_name = "uploaded_single_paper_analysis.pdf" if single_paper else "uploaded_paper_comparison.pdf"
-        st.download_button(report_label, uploaded_pdf, report_name, "application/pdf", key="upload_comparison_pdf")
-        st.subheader("Research gaps")
-        for gap in uploaded_analysis["gaps"]["explicit_gaps"]:
-            st.markdown(f"> “{gap['quote']}” {gap['citation']} — explicit phrase detected; review context.")
-        for opportunity in uploaded_analysis["gaps"]["inferred_opportunities"]:
-            st.markdown(f"- **Inferred opportunity: {opportunity['theme']}** — {opportunity['label']}. {opportunity['citation']}")
-        st.subheader("Evidence-based draft")
-        st.caption(uploaded_analysis["draft"].get("draft_status", "Quoted evidence only; unsupported sections remain empty."))
-        draft_lines = [f"# {uploaded_analysis['draft']['title']}", ""]
-        for heading, points in uploaded_analysis["draft"]["sections"].items():
-            st.markdown(f"### {heading}")
-            draft_lines.extend([f"## {heading}", ""])
-            if points:
-                for point in points:
-                    st.markdown(point)
-                draft_lines.extend(points)
-            else:
-                st.info("Not drafted: no direct supporting evidence was found.")
-                draft_lines.append("_Not drafted: no direct supporting evidence was found._")
-            draft_lines.append("")
-        draft_refs = uploaded_analysis["draft"].get("references") or []
-        if draft_refs:
-            st.markdown("### References")
-            draft_lines.extend(["## References", ""])
-            for ref in draft_refs:
-                st.markdown(f"- {ref}")
-                draft_lines.append(f"- {ref}")
-            draft_lines.append("")
-        st.download_button("Download draft (Markdown)", "\n".join(draft_lines), "uploaded_research_draft.md", "text/markdown", key="upload_draft_md")
-        from src.pdf_reports import draft_report_pdf
-        st.download_button("Download draft (PDF)", draft_report_pdf(uploaded_analysis["draft"]), "uploaded_research_draft.pdf", "application/pdf", key="upload_draft_pdf")

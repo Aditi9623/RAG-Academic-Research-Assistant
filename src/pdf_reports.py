@@ -525,3 +525,97 @@ def fast_analysis_pdf(topic, fast_data):
         return doc.tobytes()
     finally:
         doc.close()
+
+
+def literature_table_pdf(topic, rows, gap_points=None, answer=""):
+    """Multi-paper report PDF: proper landscape literature TABLE + gaps points + answer."""
+    doc = fitz.open()
+    try:
+        width, height, margin = 792, 612, 32
+        navy, teal, muted = (0.10, 0.19, 0.31), (0.04, 0.45, 0.48), (0.35, 0.39, 0.43)
+        border, stripe = (0.80, 0.84, 0.88), (0.96, 0.98, 0.99)
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+        def new_page(title, subtitle=""):
+            pg = doc.new_page(width=width, height=height)
+            pg.draw_rect(fitz.Rect(0, 0, width, 54), color=navy, fill=navy)
+            pg.draw_rect(fitz.Rect(0, 54, width, 56.5), color=teal, fill=teal)
+            pg.insert_text(fitz.Point(margin, 25), _pdf_safe(title)[:105], fontsize=13.5, fontname="hebo", color=(1, 1, 1))
+            if subtitle:
+                pg.insert_text(fitz.Point(margin, 43), _pdf_safe(subtitle)[:130], fontsize=8, fontname="helv", color=(0.86, 0.92, 0.96))
+            return 72
+
+        cols = [("Authors", 92), ("Theme / Title", 150), ("Method", 150),
+                ("Key Finding", 150), ("Limitation", 140)]
+        # widen to fill page
+        scale = (width - 2 * margin) / sum(w for _, w in cols)
+        cols = [(label, w * scale) for label, w in cols]
+
+        def draw_header(pg, y0):
+            x = margin
+            pg.draw_rect(fitz.Rect(margin, y0, width - margin, y0 + 20), color=navy, fill=navy)
+            for label, cw in cols:
+                pg.insert_text(fitz.Point(x + 3, y0 + 13), label, fontsize=7.4, fontname="hebo", color=(1, 1, 1))
+                x += cw
+            return y0 + 20
+
+        sub = f"Topic: {topic or 'Untitled'}  |  Papers: {len(rows or [])}  |  {stamp}"
+        y = new_page("Literature Comparison Table", sub)
+        y = draw_header(doc[-1], y)
+        for r_idx, r in enumerate(rows or []):
+            cells = [str(r.get("Authors") or ""), str(r.get("Theme") or ""),
+                     str(r.get("Method") or ""), str(r.get("Key Finding") or ""),
+                     str(r.get("Limitation") or "")]
+            wrapped = [_wrap_fitz(c, cw - 6, 7.0)[:18] for c, (_, cw) in zip(cells, cols)]
+            row_h = max(22, max(len(w) for w in wrapped) * 9.2 + 8)
+            if y + row_h > height - 36:
+                y = new_page("Literature Comparison Table (continued)", sub)
+                y = draw_header(doc[-1], y)
+            pg = doc[-1]
+            pg.draw_rect(fitz.Rect(margin, y, width - margin, y + row_h),
+                         color=border, fill=(stripe if r_idx % 2 else (1, 1, 1)), width=0.6)
+            x = margin
+            for ci, (lines, (_, cw)) in enumerate(zip(wrapped, cols)):
+                if ci:
+                    pg.draw_line(fitz.Point(x, y), fitz.Point(x, y + row_h), color=border, width=0.6)
+                for li, ln in enumerate(lines):
+                    pg.insert_text(fitz.Point(x + 3, y + 10 + li * 9.2), ln, fontsize=7.0,
+                                   fontname="helv", color=(0.12, 0.14, 0.18))
+                x += cw
+            y += row_h
+
+        # Gaps in points + answer
+        y = new_page("Research Gaps (points) & Answer", sub)
+        max_w = width - 2 * margin - 10
+        doc[-1].insert_text(fitz.Point(margin, y), "Research Gaps", fontsize=13, fontname="hebo", color=teal)
+        y += 20
+        pts = [str(g).strip() for g in (gap_points or []) if str(g).strip()] or ["No explicit gap identified in the selected papers."]
+        for i, g in enumerate(pts, 1):
+            for li, ln in enumerate(_wrap_fitz(g, max_w - 18, 8.6)):
+                if y > height - 40:
+                    y = new_page("Research Gaps (continued)", sub)
+                prefix = f"{i}. " if li == 0 else "    "
+                doc[-1].insert_text(fitz.Point(margin + 4, y), _pdf_safe(prefix + ln), fontsize=8.6,
+                                    fontname="helv", color=(0.14, 0.16, 0.20))
+                y += 11.5
+            y += 5
+        if answer:
+            y += 8
+            if y > height - 70:
+                y = new_page("Answer from these papers", sub)
+            doc[-1].insert_text(fitz.Point(margin, y), "Answer from these papers", fontsize=13, fontname="hebo", color=teal)
+            y += 20
+            for ln in _wrap_fitz(str(answer), max_w, 8.6):
+                if y > height - 40:
+                    y = new_page("Answer (continued)", sub)
+                doc[-1].insert_text(fitz.Point(margin + 4, y), ln, fontsize=8.6,
+                                    fontname="helv", color=(0.14, 0.16, 0.20))
+                y += 11.5
+        total = len(doc)
+        for idx, pg in enumerate(doc, start=1):
+            pg.insert_text(fitz.Point(margin, height - 16),
+                           f"RAG-Based Academic Research Assistant  |  Multi-paper Report  |  Page {idx}/{total}",
+                           fontsize=7, fontname="helv", color=muted)
+        return doc.tobytes()
+    finally:
+        doc.close()

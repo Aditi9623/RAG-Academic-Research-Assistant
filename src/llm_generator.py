@@ -8,7 +8,7 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 # PART 1: CONFIGURATION
 # ============================================================
 
-MODEL_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
+MODEL_NAME = "Qwen/Qwen2.5-1.5B-Instruct"
 
 MAX_NEW_TOKENS = 256
 SHORT_TAG_MAX_NEW_TOKENS = 140

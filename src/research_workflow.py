@@ -95,13 +95,39 @@ def _title_match(title, page_text):
 
 
 def build_research_corpus(papers, downloader=None):
+    """Fetch selected papers; a bad record is skipped, never fatal."""
+    try:
+        return _build_research_corpus_inner(papers, downloader=downloader)
+    except Exception:
+        # Last-resort per-paper isolation: retry paper by paper.
+        merged = {"papers": [], "chunks": [], "errors": []}
+        for _paper in papers or []:
+            try:
+                _part = _build_research_corpus_inner([_paper], downloader=downloader)
+                merged["papers"].extend(_part["papers"])
+                merged["chunks"].extend(_part["chunks"])
+                merged["errors"].extend(_part["errors"])
+            except Exception as _err:
+                _title = clean_text((_paper or {}).get("title")) or "Untitled paper"
+                merged["errors"].append(f"{_title}: skipped during analysis ({_err}).")
+                _item = dict(_paper) if isinstance(_paper, dict) else {}
+                _item["content_status"] = "unavailable"
+                _item["content_error"] = str(_err)
+                merged["papers"].append(_item)
+        return merged
+
+
+def _build_research_corpus_inner(papers, downloader=None):
     """Fetch selected OA PDFs in memory; fall back to explicitly marked abstracts."""
     downloader = downloader or download_pdf_bytes
     chunks = []
     processed = []
     errors = []
-    for paper in papers:
-        item = dict(paper)
+    for paper in papers or []:
+        item = dict(paper) if isinstance(paper, dict) else {}
+        for _field in ("title", "authors", "doi", "url", "pdf_url", "abstract", "source_database", "openalex_id"):
+            if _field in item:
+                item[_field] = clean_text(item.get(_field))
         paper_id = _source_id(item)
         title = clean_text(item.get("title", ""))
         pages = []
@@ -110,9 +136,9 @@ def build_research_corpus(papers, downloader=None):
         if item.get("pdf_url"):
             try:
                 pdf = downloader(item["pdf_url"])
-                pages = extract_text_from_pdf_bytes(pdf)
-                if pages and any(clean_text(page["text"]) for page in pages):
-                    pdf_check = _title_match(title, pages[0]["text"])
+                pages = extract_text_from_pdf_bytes(pdf) or []
+                if pages and any(clean_text((page or {}).get("text")) for page in pages):
+                    pdf_check = _title_match(title, clean_text((pages[0] or {}).get("text")))
                     if pdf_check == "title_mismatch_review":
                         pdf_error = (
                             "Downloaded PDF title does not match the scholarly record; "
@@ -142,13 +168,13 @@ def build_research_corpus(papers, downloader=None):
                 item["content_status"] = "unavailable"
                 processed.append(item)
                 continue
-        check = _title_match(title, pages[0]["text"]) if content_type == "full_text_pdf" else "metadata_only"
+        check = _title_match(title, clean_text((pages[0] or {}).get("text"))) if content_type == "full_text_pdf" else "metadata_only"
         for page in pages:
             text = clean_text(page.get("text", ""))
             if not text:
                 continue
             for number, chunk in enumerate(create_chunks(text, 500, 100), start=1):
-                page_label = page["page_number"]
+                page_label = (page or {}).get("page_number", "Abstract")
                 chunks.append(_metadata(
                     item, paper_id, page_label,
                     f"{paper_id}_P{page_label}_C{number}", chunk,
@@ -165,9 +191,10 @@ def build_research_corpus(papers, downloader=None):
 
 def retrieve_selected_evidence(question, chunks, embedder, reranker=None, top_k=8):
     """Retrieve selected-paper passages with an in-memory FAISS cosine index."""
-    if not question.strip() or not chunks:
+    question = clean_text(question)
+    if not question or not chunks:
         return []
-    texts = [item["text"] for item in chunks]
+    texts = [clean_text(item.get("text")) for item in chunks]
     vectors = np.asarray(embedder.encode(texts, convert_to_numpy=True), dtype=np.float32)
     if vectors.ndim != 2 or vectors.shape[0] != len(chunks) or vectors.shape[1] == 0:
         raise ValueError(
@@ -231,7 +258,7 @@ def retrieve_selected_evidence(question, chunks, embedder, reranker=None, top_k=
             re.IGNORECASE,
         )
         lexical = sorted(
-            (index for index, item in enumerate(chunks) if gap_passage.search(item.get("text", ""))),
+            (index for index, item in enumerate(chunks) if gap_passage.search(clean_text(item.get("text")))),
             key=lambda index: scores[index],
             reverse=True,
         )[:30]
@@ -247,14 +274,14 @@ def retrieve_selected_evidence(question, chunks, embedder, reranker=None, top_k=
             item["rerank_score"] = float(score)
         if gap_query:
             for item in candidates:
-                item["gap_signal"] = bool(gap_passage.search(item.get("text", "")))
+                item["gap_signal"] = bool(gap_passage.search(clean_text(item.get("text"))))
             candidates.sort(key=lambda item: (item["gap_signal"], item["rerank_score"]), reverse=True)
         else:
             candidates.sort(key=lambda item: item["rerank_score"], reverse=True)
     else:
         if gap_query:
             for item in candidates:
-                item["gap_signal"] = bool(gap_passage.search(item.get("text", "")))
+                item["gap_signal"] = bool(gap_passage.search(clean_text(item.get("text"))))
             candidates.sort(key=lambda item: (item["gap_signal"], item["retrieval_score"]), reverse=True)
         else:
             candidates.sort(key=lambda item: item["retrieval_score"], reverse=True)
@@ -262,6 +289,9 @@ def retrieve_selected_evidence(question, chunks, embedder, reranker=None, top_k=
 
 
 def _sentences(text):
+    text = clean_text(text)
+    if not text:
+        return []
     return [part.strip() for part in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", text) if len(part.strip()) >= 35]
 
 
@@ -275,7 +305,7 @@ def compare_papers(papers, chunks, max_quotes_per_field=2):
         for field, keywords in FIELDS.items():
             candidates = []
             for chunk in source_chunks:
-                for sentence in _sentences(chunk["text"]):
+                for sentence in _sentences((chunk or {}).get("text")):
                     score = sum(1 for keyword in keywords if keyword in sentence.casefold())
                     if score:
                         candidates.append((score, sentence, chunk))
@@ -306,7 +336,7 @@ def identify_research_gaps(chunks, min_papers_for_inference=2):
     seen = set()
     seen_future = set()
     for chunk in chunks:
-        for sentence in _sentences(chunk["text"]):
+        for sentence in _sentences((chunk or {}).get("text")):
             if AUTHOR_FUTURE_DIRECTION.search(sentence):
                 key = (chunk["paper_id"], sentence.casefold())
                 if key not in seen_future:
