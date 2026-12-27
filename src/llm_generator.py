@@ -1,4 +1,5 @@
 
+import os
 import re
 import torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
@@ -8,7 +9,13 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 # PART 1: CONFIGURATION
 # ============================================================
 
-MODEL_NAME = "Qwen/Qwen2.5-1.5B-Instruct"
+# Default is the small 0.5B model so the app fits Streamlit Community
+# Cloud's free tier (limited RAM, CPU only). On a laptop/college PC with
+# more RAM, set the QWEN_MODEL environment variable to
+# "Qwen/Qwen2.5-1.5B-Instruct" to use the larger model, e.g.
+#   Windows:  set QWEN_MODEL=Qwen/Qwen2.5-1.5B-Instruct
+#   Mac/Linux: export QWEN_MODEL=Qwen/Qwen2.5-1.5B-Instruct
+MODEL_NAME = os.environ.get("QWEN_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
 
 MAX_NEW_TOKENS = 256
 SHORT_TAG_MAX_NEW_TOKENS = 140
@@ -175,7 +182,7 @@ def load_model():
 
     _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
 
-    model_options = {"torch_dtype": "auto"}
+    model_options = {"torch_dtype": "auto", "low_cpu_mem_usage": True}
     if torch.cuda.is_available():
         model_options["device_map"] = "auto"
     _model = AutoModelForCausalLM.from_pretrained(
