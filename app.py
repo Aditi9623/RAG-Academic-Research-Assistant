@@ -1716,7 +1716,6 @@ with draft_tab:
     _draft_src_key, _draft_src_label, _draft_src_papers, _draft_src_evidence, _draft_src_topic = _draft_source()
     _render_tab_banner(_draft_src_label, "<strong>Build your complete paper draft</strong> — gaps, literature table, problem statement, methodology and conclusion, from your own selected papers.", tone="teal")
     st.subheader("🧩 Paper draft & gaps")
-    st.info("**Step 5 of 5 — last step:** Yahi ek jagah hai jahan **poora paper draft** banta hai (abstract → literature table → gaps → conclusion), PDF download ke saath.  |  Journey: 1 Upload → 2 Q&A → 3 Scholarly → 4 Multi-paper → **5 Paper draft**")
     if _draft_src_key == "selected":
         st.success(f"✅ Draft will be built from your **{len(_draft_src_papers)} selected paper(s)**" + (f" on **{_draft_src_topic}**" if _draft_src_topic else "") + " — the same papers from Multi-paper research.")
     elif _draft_src_key == "uploaded":
@@ -1828,9 +1827,7 @@ with draft_tab:
 
 with workbench_tab:
     # [5TAB_BANNER:workbench]
-    _render_tab_banner("Step 4 of 5 — Selected online papers", "<strong>Compare selected papers</strong> — table + gaps + answer only. Paper draft last tab mein banega. <strong>Next: 🧩 Paper draft &amp; gaps tab.</strong>", tone="amber")
     st.subheader("📑 Multi-paper research")
-    st.info("**Step 4 of 5:** Yahan sirf **comparison table, gaps (points) aur answer** milega. Poora paper draft yahan nahi banta — woh **Step 5: 🧩 Paper draft & gaps** tab mein banega.  |  Journey: 1 Upload → 2 Q&A → 3 Scholarly → **4 Multi-paper** → 5 Paper draft")
     st.write("Search, select papers, and get a comparison table, research gaps, and a cited answer.")
     research_topic = st.text_input(
         "Research topic",
@@ -2204,7 +2201,6 @@ with workbench_tab:
         st.markdown(
             f'<div class="lit-hero-bar">'
             f'<div class="lit-title">{_html.escape(_mode_label)} &mdash; {_html.escape(str(analysis.get("topic") or "Selected Papers"))}</div>'
-            f'<div class="lit-sub">Ek hi page par sab hai: pehle Table, phir Gaps (points), phir Answer. Paper draft ke liye last tab (Step 5) mein jao.</div>'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -2609,7 +2605,6 @@ with workbench_tab:
                         "Source": st.column_config.TextColumn("Source", width="small"),
                     },
                 )
-            st.caption("Table CSV aur table-wali PDF neeche Downloads mein hai.")
             st.divider()
             st.subheader("🧩 Research gaps & future directions")
             _rendered_any_gap = False
@@ -2726,7 +2721,6 @@ with workbench_tab:
         st.divider()
         if True:  # 3) Paper details (kept, user wants this)
             st.subheader("📑 Paper details")
-            st.caption("Har paper par click karo: title, authors, year, abstract, source aur table ke peeche ke exact sentences milenge.")
             # Complete per-paper info (full abstract, all links); only
             # genuinely missing fields show "Not available".
             try:
@@ -2873,7 +2867,6 @@ with workbench_tab:
 
         st.divider()
         st.subheader("⬇️ Downloads")
-        st.caption("Sirf 2 downloads hain: table ki CSV, aur table + gaps + answer wali PDF. Poora paper draft Step 5 (🧩 Paper draft & gaps tab) mein milega.")
         from src.pdf_reports import literature_table_pdf
         _gap_pts = []
         if _fast_data and _fast_data.get("synthesized_gaps"):
@@ -2894,7 +2887,6 @@ with workbench_tab:
             file_name=f"multi_paper_report_{_wb_slug}.pdf",
             mime="application/pdf", width="stretch", key="download_report_table_pdf",
         )
-        st.success("✅ Step 4 complete! Ab **Step 5: 🧩 Paper draft & gaps** tab mein jao — wahan inhi papers se poora paper draft (PDF) banega.")
 
 
 
