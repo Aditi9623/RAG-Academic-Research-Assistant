@@ -1,4 +1,7 @@
-# Direct application and test dependencies; model weights are fetched separately.
+# CPU-only PyTorch (much smaller than the default CUDA build) so the
+# app installs and fits on Streamlit Community Cloud's free tier.
+--extra-index-url https://download.pytorch.org/whl/cpu
+# Direct application dependencies; model weights are fetched separately.
 streamlit==1.64.0
 pandas==3.0.5
 requests==2.34.2
@@ -8,4 +11,3 @@ faiss-cpu==1.15.1
 sentence-transformers==6.1.0
 torch==2.14.0
 transformers==5.17.0
-pytest==9.1.1
