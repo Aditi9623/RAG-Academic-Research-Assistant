@@ -2295,7 +2295,19 @@ with workbench_tab:
                             _items.append(_qt)
             return "\n\n".join(_items) if _items else _empty_msg
 
-        _paper_by_id = {str(p.get("paper_id") or ""): p for p in analysis["papers"]}
+        _paper_by_id = {}
+        _paper_by_title = {}
+        for _pp in analysis["papers"]:
+            if _pp.get("paper_id"): _paper_by_id[str(_pp["paper_id"])] = _pp
+            # Deep mode: comparison rows use a generated source id, papers may
+            # not carry paper_id — match by title so authors/year show up.
+            try:
+                from src.research_workflow import paper_id_for_record as _pid_fn
+                _paper_by_id[_pid_fn(_pp)] = _pp
+            except Exception: pass
+            if _pp.get("title"): _paper_by_title[str(_pp["title"]).strip().lower()] = _pp
+        def _find_paper(_pid, _title=""):
+            return _paper_by_id.get(str(_pid or "")) or _paper_by_title.get(str(_title or "").strip().lower()) or {}
         _lit_rows = []
         if _fast_data:
             for _r in _fast_data["paper_rows"]:
@@ -2314,7 +2326,7 @@ with workbench_tab:
         else:
             for _row in analysis["comparison"]:
                 _pid = str(_row.get("paper_id") or "")
-                _p = _paper_by_id.get(_pid, {})
+                _p = _find_paper(_pid, _row.get("title"))
                 _cs = str(_p.get("content_status") or _row.get("content_type") or "unavailable")
                 _pgs = sorted({
                     int(_m) for _f in ("Objectives", "Methodology", "Models", "Datasets", "Evaluation metrics", "Findings", "Limitations")
@@ -2561,7 +2573,7 @@ with workbench_tab:
         else:
             for _row, _lr in zip(analysis["comparison"], _lit_rows):
                 _pid = str(_row.get("paper_id") or "")
-                _p = _paper_by_id.get(_pid, {})
+                _p = _find_paper(_pid, _row.get("title"))
                 _m_txt = " ".join(str(_x.get("quote") or "") for _x in (_row.get("Methodology", []) + _row.get("Models", [])))
                 _d_txt = " ".join(str(_x.get("quote") or "") for _x in _row.get("Datasets", []))
                 _o_txt = " ".join(str(_x.get("quote") or "") for _x in _row.get("Objectives", []))
@@ -2740,7 +2752,7 @@ with workbench_tab:
                     _u = f"https://doi.org/{_u}" if label == "DOI" else _u
                 st.markdown(f"**{label}:** [{_u}]({_u})" if _u.startswith("http") else f"**{label}:** Not available")
             for _pi, _row in enumerate(analysis["comparison"], 1):
-                _pp = _paper_by_id.get(str(_row.get("paper_id") or ""), {})
+                _pp = _find_paper(_row.get("paper_id"), _row.get("title"))
                 if not _pp and _pi - 1 < len(analysis["papers"]):
                     _pp = analysis["papers"][_pi - 1]
                 _d = _disc_by_title.get(str(_row["title"]).strip().lower(), {})
