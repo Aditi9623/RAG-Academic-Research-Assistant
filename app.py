@@ -971,8 +971,7 @@ st.markdown(
 import html as _ux_html
 
 def _render_tab_banner(badge_text, purpose_text, tone="teal"):
-    _cls = "" if tone == "teal" else f" {tone}"
-    st.markdown(f'<div class="tab-banner{_cls}"><span class="tb-badge{_cls}">{_ux_html.escape(badge_text)}</span><span class="tb-text">{purpose_text}</span></div>', unsafe_allow_html=True)
+    return  # Clean UI: no repeated explanation banners (user feedback 2026-12-28)
 
 def _get_session_source_counts(state_key):
     data = st.session_state.get(state_key)
@@ -1343,7 +1342,6 @@ with discovery_tab:
     # [5TAB_BANNER:discovery]
     _render_tab_banner("Search papers", "<strong>Search online papers</strong> and shortlist the best ones for deeper analysis.", tone="sky")
     st.subheader("🔎 Discover scholarly literature")
-    st.write("Type a topic, search, then tick the papers you like.")
     topic = st.text_input(
         "Research topic",
         placeholder="e.g., evaluation of retrieval-augmented generation",
@@ -1711,7 +1709,6 @@ with draft_tab:
     _draft_src_key, _draft_src_label, _draft_src_papers, _draft_src_evidence, _draft_src_topic = _draft_source()
     _render_tab_banner(_draft_src_label, "<strong>Build your complete paper draft</strong> — gaps, literature table, problem statement, methodology and conclusion, from your own selected papers.", tone="teal")
     st.subheader("🧩 Paper draft & gaps")
-    st.info("This is the one place where the **complete paper draft** is built (abstract → literature table → gaps → conclusion), with PDF download.  |  Journey: 1 Upload → 2 Q&A → 3 Scholarly → 4 Multi-paper → **5 Paper draft**")
     if _draft_src_key == "selected":
         st.success(f"✅ Draft will be built from your **{len(_draft_src_papers)} selected paper(s)**" + (f" on **{_draft_src_topic}**" if _draft_src_topic else "") + " — the same papers from Multi-paper research.")
     elif _draft_src_key == "uploaded":
@@ -1724,7 +1721,6 @@ with draft_tab:
                 _t = str((_pp or {}).get("title") or "Untitled paper").strip()
                 _y = str((_pp or {}).get("year") or "").strip()
                 st.markdown(f"- {_t}" + (f" ({_y})" if _y and _y.lower() not in ("nan", "none") else ""))
-    st.write("Enter your topic — the assistant builds your complete paper draft: abstract, literature table, gaps, problem statement, methodology and conclusion.")
     if _draft_src_topic and not str(st.session_state.get("draft_topic") or "").strip():
         st.session_state["draft_topic"] = _draft_src_topic
     draft_topic = st.text_input(
@@ -1825,8 +1821,6 @@ with workbench_tab:
     # [5TAB_BANNER:workbench]
     _render_tab_banner("Selected online papers", "<strong>Compare selected papers</strong> — table + gaps + answer only. The paper draft is built in the last tab. <strong>Next: 🧩 Paper draft &amp; gaps tab.</strong>", tone="amber")
     st.subheader("📑 Multi-paper research")
-    st.info("Here you get only the **comparison table, gaps (in points) and answer**. The complete paper draft is not built here — it is built in the **🧩 Paper draft & gaps** tab.  |  Journey: 1 Upload → 2 Q&A → 3 Scholarly → **4 Multi-paper** → 5 Paper draft")
-    st.write("Search, select papers, and get a comparison table, research gaps, and a cited answer.")
     research_topic = st.text_input(
         "Research topic",
         placeholder="e.g., retrieval-augmented generation evaluation",
@@ -2897,7 +2891,6 @@ with upload_tab:
     # asked in the Research Q&A tab (no duplicate Q&A here).
     _render_tab_banner("Your PDFs (this session only)", "<strong>Upload your own PDFs</strong> here, then ask questions in the Research Q&A tab.", tone="violet")
     st.subheader("📄 Upload your PDFs")
-    st.write("Upload your research papers, press **Prepare my PDFs**, then go to the **💬 Research Q&A** tab and ask your question — answers will come from your files, with citations. Files stay only in this session.")
     upload_generation = st.session_state.setdefault("upload_generation", 0)
     uploader_key = "research_pdf_uploads" if upload_generation == 0 else f"research_pdf_uploads_{upload_generation}"
     uploads = st.file_uploader(
