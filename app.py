@@ -577,20 +577,7 @@ def _build_full_paper_markdown(topic, draft, evidence):
     Uses the local model to polish prose only when it is already loaded
     (no extra load / wait); otherwise extractive synthesis is used.
     """
-    rewrite_fn = None
-    try:
-        import sys as _sys
-        _llm = _sys.modules.get("src.llm_generator")
-        if _llm is not None and getattr(_llm, "_model", None) is not None:
-            def rewrite_fn(text):
-                return _llm.generate_chat_reply(
-                    "Rewrite this research-paper paragraph in your own words, "
-                    "keeping every [n] citation exactly as it is. Do not add "
-                    "source metadata. Paragraph: " + text,
-                    max_new_tokens=220,
-                )
-    except Exception:
-        rewrite_fn = None
+    rewrite_fn = None  # Fast draft: no per-paragraph model rewrite (took 5+ min on cloud)
     from src.paper_writer import build_synthesized_paper
     return build_synthesized_paper(topic, evidence, rewrite_fn=rewrite_fn)
 
@@ -1048,7 +1035,7 @@ with st.sidebar:
             st.session_state.pop("qa_active_chat_id", None)
             st.rerun()
     else:
-        with st.expander("🔐 Login / Sign up — history bachane ke liye", expanded=False):
+        with st.expander("🔐 Login / Sign up", expanded=False):
             _au = st.text_input("Username", key="auth_username")
             _ap = st.text_input("Password", key="auth_password", type="password")
             _c1,_c2 = st.columns(2)
@@ -1065,7 +1052,6 @@ with st.sidebar:
                 else:
                     st.session_state["auth_user"]=_au.strip()
                     _save_chats_to_disk(); st.rerun()
-            st.caption("Login karne par tumhari chat history sirf tumhe dikhegi. Bina login bhi use kar sakte ho, bas history nahi bachegi.")
     _ensure_chat_state()
     # ---- ChatGPT-style chat history (priority space) ----
     st.button("➕ New Chat", key="sidebar_new_chat", type="primary",
@@ -1850,7 +1836,11 @@ with draft_tab:
             [draft_evidence[index] for index in selected_indices],
         )
         _selected_evidence = [draft_evidence[index] for index in selected_indices]
-        paper_markdown = _build_full_paper_markdown(draft_topic, draft, _selected_evidence)
+        _draft_cache_key = (draft_topic, tuple(selected_indices), len(draft_evidence))
+        if st.session_state.get("_draft_md_key") != _draft_cache_key:
+            st.session_state["_draft_md"] = _build_full_paper_markdown(draft_topic, draft, _selected_evidence)
+            st.session_state["_draft_md_key"] = _draft_cache_key
+        paper_markdown = st.session_state["_draft_md"]
         st.success("✅ Your complete paper draft is ready — abstract, literature table, gaps, problem statement, methodology, conclusion and references. Download it as PDF below.")
         st.caption("AI-drafted from your selected papers. Please review, edit and verify claims/references before submission.")
         st.markdown(paper_markdown)
