@@ -1032,10 +1032,10 @@ with st.sidebar:
             on_click=_qa_open_chat, args=(_chat["id"],), width="stretch",
             help=_chat["title"],
         )
-        _row_edit.button("✏️ Rename", key=f"rename_chat_{_chat['id']}",
+        _row_edit.button("✏️", key=f"rename_chat_{_chat['id']}",
                          on_click=_qa_start_rename, args=(_chat["id"],),
                          width="stretch", help="Rename this chat")
-        _row_del.button("🗑️ Delete", key=f"delete_chat_{_chat['id']}",
+        _row_del.button("🗑️", key=f"delete_chat_{_chat['id']}",
                         on_click=_qa_ask_delete, args=(_chat["id"],),
                         width="stretch", help="Delete this chat")
         if st.session_state.get("qa_renaming_id") == _chat["id"]:
@@ -1341,9 +1341,9 @@ with ask_tab:
 
 with discovery_tab:
     # [5TAB_BANNER:discovery]
-    _render_tab_banner("OpenAlex + Crossref (Live)", "<strong>Search online papers</strong> and shortlist the best ones for deeper analysis.", tone="sky")
+    _render_tab_banner("Search papers", "<strong>Search online papers</strong> and shortlist the best ones for deeper analysis.", tone="sky")
     st.subheader("🔎 Discover scholarly literature")
-    st.write("Type a topic, search OpenAlex + Crossref, then tick the papers you like.")
+    st.write("Type a topic, search, then tick the papers you like.")
     topic = st.text_input(
         "Research topic",
         placeholder="e.g., evaluation of retrieval-augmented generation",
@@ -1353,7 +1353,7 @@ with discovery_tab:
     result_limit = st.slider(
         "Maximum papers to show", min_value=1, max_value=30, value=20
     )
-    if st.button("🔎 Search OpenAlex and Crossref", key="search_openalex", type="primary", width="stretch"):
+    if st.button("🔎 Search papers", key="search_openalex", type="primary", width="stretch"):
         if not topic.strip():
             st.warning("Please type a research topic first, then press Search.")
         else:
@@ -1385,7 +1385,7 @@ with discovery_tab:
     _raw_disc = st.session_state.get("openalex_results", [])
     _filtered_disc = []
     if not _raw_disc and not st.session_state.get("openalex_error"):
-        st.markdown('<div class="empty-state"><b>How it works:</b> ① Type your topic above &nbsp; ② Press <b>Search</b> &nbsp; ③ Tick the papers you like and send them to Multi-paper research.</div>', unsafe_allow_html=True)
+        pass
     if _raw_disc:
         import re as _re
         from src.academic_search import (
@@ -1489,7 +1489,7 @@ with discovery_tab:
                     {
                         "Select": _paper_key(_p) in _saved_sel,
                         "#": r["index"],
-                        "Priority": f"{r['priority_tier']} ({r['priority_score']}/22)",
+                        "Priority": r['priority_tier'],
                         "Title": r["title"],
                         "Authors": r["authors"],
                         "Year": r["year"],
@@ -1606,7 +1606,7 @@ with discovery_tab:
         _ps = paper.get("priority_score") if paper.get("priority_score") is not None else 0
         with st.expander(f"{number}. [{_pt}] {paper['title']}", expanded=number == 1):
             st.caption(
-                f"Priority: {_pt} ({_ps}/22)  |  Source: {paper.get('source_database') or 'Scholarly index'}  |  Type: {_rec_meta['label']}"
+                f"Priority: {_pt}  |  Type: {_rec_meta['label']}"
             )
             st.write(f"**Authors:** {paper.get('authors') or 'Not provided'}")
             st.write(f"**Year:** {paper.get('year') or 'Not provided'}")
@@ -1775,7 +1775,7 @@ with draft_tab:
             st.session_state["draft_retrieval_errors"] = errors
 
     if "draft_evidence" not in st.session_state:
-        st.markdown('<div class="empty-state"><b>How it works:</b> ① Pick papers in Scholarly discovery / Multi-paper research (or upload PDFs) &nbsp; ② Type your topic &nbsp; ③ Press <b>Build my full paper draft</b> — complete paper (abstract to conclusion) will appear here, ready to download as PDF.</div>', unsafe_allow_html=True)
+        pass
     for error in st.session_state.get("draft_retrieval_errors", []):
         st.error(f"Something went wrong while collecting passages: {error}")
 
@@ -1840,7 +1840,7 @@ with workbench_tab:
         value=20,
         key="workbench_limit",
     )
-    if st.button("🔎 Search OpenAlex and Crossref", key="workbench_search", type="primary", width="stretch"):
+    if st.button("🔎 Search papers", key="workbench_search", type="primary", width="stretch"):
         for key in (
             "workbench_results", "workbench_analysis", "workbench_search_errors",
             "workbench_availability", "workbench_claim_result", "workbench_crossref_checks",
@@ -1871,7 +1871,7 @@ with workbench_tab:
 
     records = st.session_state.get("workbench_results", [])
     if not records and "workbench_analysis" not in st.session_state:
-        st.markdown('<div class="empty-state"><b>How it works:</b> ① Type a topic and press <b>Search</b> &nbsp; ② Tick the papers you want &nbsp; ③ Press <b>Analyze selected papers</b> — table, gaps and answer will appear below (paper draft is in the last tab).</div>', unsafe_allow_html=True)
+        pass
     if records:
         from src.academic_search import (
             build_discovery_rows,
@@ -1886,7 +1886,7 @@ with workbench_tab:
         _abs_labels = []
         for _r, _paper in zip(_wb_rows, records):
             _lbl = (
-                f"{_r['index']}. [{_r['priority_tier']} {_r['priority_score']}/22] "
+                f"{_r['index']}. [{_r['priority_tier']}] "
                 f"{_r['title']} | {_r['source']} | {_r['year']} | {_r['doi'] or 'DOI unavailable'}"
             )
             labels[_lbl] = _paper
@@ -1898,7 +1898,7 @@ with workbench_tab:
                 [
                     {
                         "#": r["index"],
-                        "Priority": f"{r['priority_tier']} ({r['priority_score']}/22)",
+                        "Priority": r['priority_tier'],
                         "Title": r["title"],
                         "Year": r["year"],
                         "Source": r["source"],
@@ -2752,8 +2752,8 @@ with workbench_tab:
                     st.markdown(f"**Title:** {_full(_pp.get('title') or _row['title'])}")
                     st.markdown(f"**Authors (all):** {_full(_authors_full or _d.get('authors'))}")
                     st.markdown(f"**Year:** {_full(_pp.get('year') or _d.get('year'))}")
-                    st.markdown(f"**Source / Journal:** {_full(_pp.get('source_database') or _pp.get('source') or _pp.get('journal') or _d.get('source'))}")
-                    st.markdown(f"**Type:** {_full(_d.get('record_type') or _row.get('content_type'))}  |  **Priority:** {_full((_d.get('priority_tier') or '') + (f" ({_d.get('priority_score')}/22)" if _d.get('priority_score') is not None else ''))}")
+                    st.markdown(f"**Journal:** {_full(_pp.get('journal') or _d.get('journal') or _pp.get('source') or _d.get('source'))}")
+                    st.markdown(f"**Type:** {_full(_d.get('record_type') or _row.get('content_type'))}  |  **Priority:** {_full(_d.get('priority_tier'))}")
                     _link("DOI", _pp.get("doi") or _d.get("doi"))
                     _link("Paper URL", _pp.get("url") or _pp.get("paper_url") or _d.get("url"))
                     _link("PDF URL", _pp.get("pdf_url") or _d.get("pdf_url"))
@@ -2948,7 +2948,7 @@ with upload_tab:
         _n_papers = len(uploaded_analysis.get("papers") or [])
         st.success(f"✅ PDFs ready — {_n_papers} paper(s) prepared. Now go to the **💬 Research Q&A** tab (next tab) and ask your question.")
     elif not uploads and not processing_report:
-        st.markdown('<div class="empty-state"><b>How it works:</b> ① Upload your PDFs here &nbsp; ② Press <b>Prepare my PDFs</b> &nbsp; ③ Go to <b>💬 Research Q&amp;A</b> and ask your question.</div>', unsafe_allow_html=True)
+        pass
     if processing_report:
         for error in processing_report["errors"]:
             st.warning(error)
