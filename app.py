@@ -3,6 +3,8 @@ import json
 import os
 import time
 import uuid
+import hashlib
+import hmac
 from datetime import datetime, timezone
 import pandas as pd
 import requests
@@ -824,37 +826,58 @@ def _make_chat(title="New chat", messages=None):
     return {"id": uuid.uuid4().hex, "title": title, "messages": list(messages or []),
             "created_at": now, "updated_at": now}
 
-def _load_chats_from_disk():
+
+# ---- Simple per-user login so each user sees only their own history ----
+_AUTH_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "user_data")
+_USERS_PATH = os.path.join(_AUTH_DIR, "users.json")
+def _auth_load_users():
     try:
-        with open(CHAT_HISTORY_PATH, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-        chats = data.get("chats") if isinstance(data, dict) else data
-        clean = []
-        for c in chats or []:
-            if isinstance(c, dict) and isinstance(c.get("messages"), list):
-                clean.append({
-                    "id": str(c.get("id") or uuid.uuid4().hex),
-                    "title": str(c.get("title") or "New chat"),
-                    "messages": [m for m in c["messages"] if isinstance(m, dict)],
-                    "created_at": str(c.get("created_at") or _chat_now()),
-                    "updated_at": str(c.get("updated_at") or c.get("created_at") or _chat_now()),
-                })
-        return clean
+        with open(_USERS_PATH, encoding="utf-8") as fh: return json.load(fh)
+    except Exception: return {}
+def _auth_save_users(users):
+    os.makedirs(_AUTH_DIR, exist_ok=True)
+    with open(_USERS_PATH, "w", encoding="utf-8") as fh: json.dump(users, fh)
+def _auth_hash(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 120000).hex()
+def _user_chat_path(username):
+    safe = hashlib.sha256(username.strip().lower().encode()).hexdigest()
+    return os.path.join(_AUTH_DIR, f"chats_{safe}.json")
+def _auth_signup(username, password):
+    username=username.strip()
+    if len(username)<3: return "Username kam se kam 3 letters ka rakho."
+    if len(password)<6: return "Password kam se kam 6 letters ka rakho."
+    users=_auth_load_users(); key=username.lower()
+    if key in users: return "Ye username pehle se hai. Login karo."
+    salt=os.urandom(16).hex()
+    users[key]={"name":username,"salt":salt,"hash":_auth_hash(password,salt)}
+    _auth_save_users(users); return ""
+def _auth_login(username, password):
+    users=_auth_load_users(); rec=users.get(username.strip().lower())
+    if not rec: return "Ye username nahi mila. Pehle Sign up karo."
+    if not hmac.compare_digest(_auth_hash(password, rec["salt"]), rec["hash"]): return "Password galat hai."
+    return ""
+
+def _load_chats_from_disk():
+    user = st.session_state.get("auth_user")
+    if not user: return []  # guest: session-only, nothing shared
+    try:
+        with open(_user_chat_path(user), encoding="utf-8") as fh:
+            data=json.load(fh)
+        chats=data.get("chats") if isinstance(data,dict) else data
+        return [c for c in (chats or []) if isinstance(c,dict) and isinstance(c.get("messages"),list)]
     except Exception:
-        return []  # missing/corrupt file -> start fresh, never crash
+        return []
 
 def _save_chats_to_disk():
+    user = st.session_state.get("auth_user")
+    if not user: return  # guest chats are never saved/shared
     try:
-        # Only chats with messages (or a renamed title) are worth saving;
-        # a fresh empty "New chat" does not need to persist.
-        keep = [c for c in st.session_state.get("qa_chats", [])
-                if c.get("messages") or c.get("title") not in ("", "New chat")]
-        tmp_path = CHAT_HISTORY_PATH + ".tmp"
-        with open(tmp_path, "w", encoding="utf-8") as fh:
-            json.dump({"chats": keep}, fh, ensure_ascii=False, default=str)
-        os.replace(tmp_path, CHAT_HISTORY_PATH)
+        os.makedirs(_AUTH_DIR, exist_ok=True)
+        keep=[c for c in st.session_state.get("qa_chats",[]) if c.get("messages") or c.get("title") not in ("","New chat")]
+        with open(_user_chat_path(user),"w",encoding="utf-8") as fh:
+            json.dump({"chats":keep},fh,ensure_ascii=False,default=str)
     except Exception:
-        pass  # history saving must never break chatting
+        pass
 
 def _ensure_chat_state():
     if "qa_chats" not in st.session_state:
@@ -1015,6 +1038,35 @@ with st.sidebar:
     st.markdown("### Academic Research Assistant")
     st.caption("Your papers + general chat, in one place")
 
+    # ---- Login (history bachegi, sirf apni dikhegi) ----
+    if st.session_state.get("auth_user"):
+        st.success(f"👤 {st.session_state['auth_user']}")
+        if st.button("Logout", key="auth_logout", width="stretch"):
+            _save_chats_to_disk()
+            st.session_state.pop("auth_user", None)
+            st.session_state.pop("qa_chats", None)
+            st.session_state.pop("qa_active_chat_id", None)
+            st.rerun()
+    else:
+        with st.expander("🔐 Login / Sign up — history bachane ke liye", expanded=False):
+            _au = st.text_input("Username", key="auth_username")
+            _ap = st.text_input("Password", key="auth_password", type="password")
+            _c1,_c2 = st.columns(2)
+            if _c1.button("Login", key="auth_login_btn", width="stretch"):
+                _err=_auth_login(_au,_ap)
+                if _err: st.error(_err)
+                else:
+                    st.session_state["auth_user"]=_au.strip()
+                    st.session_state.pop("qa_chats",None); st.session_state.pop("qa_active_chat_id",None)
+                    st.rerun()
+            if _c2.button("Sign up", key="auth_signup_btn", width="stretch"):
+                _err=_auth_signup(_au,_ap)
+                if _err: st.error(_err)
+                else:
+                    st.session_state["auth_user"]=_au.strip()
+                    _save_chats_to_disk(); st.rerun()
+            st.caption("Login karne par tumhari chat history sirf tumhe dikhegi. Bina login bhi use kar sakte ho, bas history nahi bachegi.")
+    _ensure_chat_state()
     # ---- ChatGPT-style chat history (priority space) ----
     st.button("➕ New Chat", key="sidebar_new_chat", type="primary",
               on_click=_qa_new_chat, width="stretch")
