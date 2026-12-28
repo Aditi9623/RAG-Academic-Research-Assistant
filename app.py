@@ -1797,7 +1797,7 @@ with draft_tab:
                     except Exception:
                         errors.append("The paper library could not be loaded. Please restart the app and try again.")
                     else:
-                        for question in questions:
+                        for question in questions[:3]:  # fast draft: 3 questions enough
                             try:
                                 result = pipeline.answer_question(f"{question} Research topic: {draft_topic.strip()}.")
                             except Exception as error:
@@ -2593,11 +2593,6 @@ with workbench_tab:
                 key="lit_table_view",
                 label_visibility="collapsed",
             )
-            st.caption(
-                "Formatted deterministically from extracted content ("
-                + "selected papers"
-                + "). Switch to Verbatim Quotes to inspect raw source sentences."
-            )
             if _lit_view.startswith("Compact Summary"):
                 _th_html = "".join(f"<th>{_html.escape(c)}</th>" for c in _lit_sum_df.columns)
                 _col_cls = {
@@ -2700,35 +2695,6 @@ with workbench_tab:
                     f"a cited evidence extract instead. Details: {analysis['answer_error']}"
                 )
             st.write(analysis["answer"])
-            if analysis["answer_grounded"]:
-                st.success("The generator's source-label and text-support screen passed.")
-            elif analysis["answer_support"]["status"].startswith("citations resolve"):
-                st.warning(
-                    "The cited sources resolve to retrieved evidence, but the "
-                    "answer is paraphrased and its semantic support remains uncertain."
-                )
-            else:
-                st.warning(
-                    "The answer did not pass the existing support screen, or there "
-                    "was insufficient evidence. Review its cited passages before use."
-                )
-            st.caption(analysis["answer_support"]["reason"])
-            if analysis["evidence"]:
-                try:
-                    from src.citation_validator import validate_citations
-                    wb_cv = validate_citations(analysis["answer"], analysis["evidence"])
-                    wb_sum = wb_cv["summary"]
-                    with st.expander("Citation screening details", expanded=False):
-                        w1, w2, w3, w4 = st.columns(4)
-                        w1.metric("Citations Checked", wb_sum["citations_checked"])
-                        w2.metric("Valid Citations", wb_sum["valid_citations"])
-                        w3.metric("Flagged", wb_sum["flagged_citations"])
-                        w4.metric("Lexical Supported", f"{wb_sum['lexical_supported_claims']}/{wb_sum['total_claims']}")
-                        for issue in wb_cv["issues"][:10]:
-                            st.warning(issue)
-                        st.caption("Automatic citation check only — please still verify important claims yourself.")
-                except Exception as cv_err:
-                    st.caption(f"Citation screening unavailable: {cv_err}")
 
             st.subheader("📄 Source passages used")
             if analysis["evidence"]:
@@ -2738,7 +2704,7 @@ with workbench_tab:
                     _ev_loc_hdr = "Abstract" if _ev_is_abs else f"Page {item.get('page', '?')}"
                     with st.expander(
                         f"{number}. {item['title']} | {_ev_loc_hdr} | {_ev_ct}",
-                        expanded=number == 1,
+                        expanded=False,
                     ):
                         st.write(item["text"])
                         location = (
@@ -2757,7 +2723,6 @@ with workbench_tab:
         st.divider()
         if True:  # 3) Paper details (kept, user wants this)
             st.subheader("📑 Paper details")
-            st.caption("Click any paper to see its title, authors, year, abstract, source and the exact sentences behind the table.")
             # Complete per-paper info (full abstract, all links); only
             # genuinely missing fields show "Not available".
             try:
@@ -2862,48 +2827,9 @@ with workbench_tab:
                 analysis["papers"], analysis["comparison"], analysis["gaps"],
                 draft, claims, analysis["chunks"],
             )
-            st.subheader("Run-level workflow coverage")
-            metric_columns = st.columns(4)
-            metric_columns[0].metric(
-                "Selected papers with evidence", f"{metrics['selected_paper_coverage']:.0%}"
-            )
-            metric_columns[1].metric(
-                "Comparison cells with quotes", f"{metrics['comparison_field_coverage']:.0%}"
-            )
-            metric_columns[2].metric(
-                "Papers in table", len(_lit_sum_rows)
-            )
-            metric_columns[3].metric("Explicit gap statements", metrics["explicit_gap_count"])
-            st.caption(metrics["interpretation"])
-            st.metric(
-                "Answer support screen",
-                "Passed" if analysis["answer_grounded"] else "Review required",
-            )
-            eval_columns = st.columns(4)
-            if metrics["claim_lexical_support"] is None:
-                eval_columns[0].metric("Quote support screen", "N/A")
-            else:
-                eval_columns[0].metric(
-                    "Quote support screen", f"{metrics['claim_lexical_support']:.0%}"
-                )
-            if metrics["citation_correctness"] is None:
-                eval_columns[1].metric("Citation ID checks", "N/A")
-            else:
-                eval_columns[1].metric(
-                    "Citation ID checks", f"{metrics['citation_correctness']:.0%}"
-                )
-            if metrics["gap_support_coverage"] is None:
-                eval_columns[2].metric("Explicit gap support", "N/A")
-            else:
-                eval_columns[2].metric(
-                    "Explicit gap support", f"{metrics['gap_support_coverage']:.0%}"
-                )
-            eval_columns[3].metric("Retrieval relevance", "Needs labels")
-            st.caption(metrics["retrieval_relevance_note"])
 
         st.divider()
         st.subheader("⬇️ Downloads")
-        st.caption("There are only 2 downloads here: the table CSV, and the PDF with table + gaps + answer. The complete paper draft is in the 🧩 Paper draft & gaps tab.")
         from src.pdf_reports import literature_table_pdf
         _gap_pts = []
         if _fast_data and _fast_data.get("synthesized_gaps"):
